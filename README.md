@@ -62,7 +62,7 @@ It stops all three conflicts that pass the test suite and sit in one function, f
 uv run python scripts/measure_detection.py --repeats 5
 ```
 
-Workload: the 17 pairs of changes in [tests/pairs.py](tests/pairs.py), written for this comparison. Hardware: a 4-core GitHub-hosted Linux runner with Python 3.13.5 and git 2.56.1, at commit `9b6a028`. The full numbers are in [results/detection.json](results/detection.json), and [docs/writeup.md](docs/writeup.md) covers method and trade-offs.
+Workload: the 17 pairs of changes in [tests/pairs.py](tests/pairs.py), written for this comparison. Hardware: a 4-core GitHub-hosted Linux runner with Python 3.13.5 and git 2.56.1, at commit `9b6a028`. The full numbers are in [results/detection.json](results/detection.json), and [docs/writeup.md](docs/writeup.md) covers the method.
 
 ## Design
 
