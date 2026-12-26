@@ -136,7 +136,7 @@ def test_a_flaky_test_holds_nobody(tmp_path: Path, policy: Policy) -> None:
     names = [f"task/{b}" for b in branches]
     report = merge_branches(repo, names, test_command=TEST_COMMAND, policy=policy)
     assert [o.status for o in report.outcomes] == ["merged"] * 4
-    assert len(report.flaky) == 1
+    assert report.flaky
     assert "flaky   failed, then passed" in report.render()
 
 

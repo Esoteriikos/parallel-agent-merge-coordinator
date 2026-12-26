@@ -71,11 +71,11 @@ def test_independent_tasks_land_in_one_run(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("policy", "most_runs"),
     [
-        # base, batch, the rest without t5, t5 on top, t5 alone, t5 with its suspect
-        (Policy(), 6),
-        (Policy(output=False), 6),
-        (Policy(output=False, suspects=False), 10),
-        (Policy(output=False, suspects=False, search=False), 12),
+        # base, batch, the rest without t5, two reruns of the batch, t5 alone, t5 with t0
+        (Policy(), 7),
+        (Policy(output=False), 7),
+        (Policy(output=False, suspects=False), 12),
+        (Policy(output=False, suspects=False, search=False), 14),
     ],
     ids=["output", "suspects", "search", "halves"],
 )
