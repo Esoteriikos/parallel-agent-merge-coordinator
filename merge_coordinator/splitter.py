@@ -49,9 +49,9 @@ def worktree_root(repo: Path) -> Path:
 
 def exclude_state_dir(repo: Path) -> None:
     """Keep ``.mergecoord/`` out of the target repository's status without editing its files."""
-    exclude = repo / ".git" / "info" / "exclude"
-    if not exclude.parent.exists():
-        return
+    location = gitutil.git(repo, "rev-parse", "--git-path", "info/exclude").strip()
+    exclude = repo / location
+    exclude.parent.mkdir(parents=True, exist_ok=True)
     existing = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
     if ".mergecoord/" not in existing.splitlines():
         exclude.write_text(existing.rstrip("\n") + "\n.mergecoord/\n", encoding="utf-8")

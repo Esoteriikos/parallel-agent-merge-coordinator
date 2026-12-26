@@ -11,7 +11,7 @@ from typing import Any
 class Conflict:
     """Why one task cannot land on top of another."""
 
-    kind: str  # textual | structural | behavioural | self
+    kind: str  # textual | structural | reference | behavioural | self
     task: str
     partner: str | None
     details: list[str] = field(default_factory=list)
@@ -38,7 +38,6 @@ class TaskOutcome:
     expected_symbols: list[str]
     conflicts: list[Conflict] = field(default_factory=list)
     integration_commit: str | None = None
-    seconds: float = 0.0
 
     @property
     def outside_expected(self) -> list[str]:
@@ -58,7 +57,6 @@ class TaskOutcome:
             "outside_expected": self.outside_expected,
             "conflicts": [c.to_dict() for c in self.conflicts],
             "integration_commit": self.integration_commit,
-            "seconds": round(self.seconds, 3),
         }
 
 
@@ -69,10 +67,11 @@ class RunReport:
     base_commit: str
     integration_branch: str
     integration_commit: str
-    agent: str
     test_command: str
+    agent: str = "none, branches already exist"
     outcomes: list[TaskOutcome] = field(default_factory=list)
     test_runs: int = 0
+    analysis_seconds: float = 0.0
     seconds: float = 0.0
     agent_errors: dict[str, str] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
@@ -97,6 +96,7 @@ class RunReport:
             "outcomes": [o.to_dict() for o in self.outcomes],
             "agent_errors": self.agent_errors,
             "test_runs": self.test_runs,
+            "analysis_seconds": round(self.analysis_seconds, 3),
             "seconds": round(self.seconds, 3),
             **self.extra,
         }
