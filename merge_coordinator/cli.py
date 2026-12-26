@@ -8,7 +8,7 @@ from pathlib import Path
 
 from merge_coordinator import __version__
 from merge_coordinator.agents import AgentError, make_agent
-from merge_coordinator.coordinator import coordinate, merge_branches
+from merge_coordinator.coordinator import coordinate, drop_task, land_task, merge_branches
 from merge_coordinator.gitutil import GitError
 from merge_coordinator.planner import Policy
 from merge_coordinator.report import RunReport
@@ -79,6 +79,14 @@ def build_parser() -> argparse.ArgumentParser:
     merge.add_argument(
         "--reset", action="store_true", help="replace the integration branch if it exists"
     )
+
+    for name, text in (
+        ("land", "land a held task on the integration branch if the tests pass there"),
+        ("drop", "delete the worktree and branch of a task"),
+    ):
+        one = sub.add_parser(name, help=text, description=text)
+        one.add_argument("repo", type=Path, help="path inside the target git repository")
+        one.add_argument("task", help="task id or branch, as the report names it")
     return parser
 
 
@@ -119,6 +127,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 1
     try:
+        if args.command == "drop":
+            restore = drop_task(args.repo, args.task)
+            print(f"dropped {args.task}\nto bring it back: {restore}")
+            return 0
+        if args.command == "land":
+            report = land_task(args.repo, args.task)
+            print(report.render())
+            return 0 if report.merged else 1
         report = _execute(args)
     except (AgentError, GitError, OSError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
