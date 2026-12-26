@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from merge_coordinator import gitutil
+from merge_coordinator.tasks import Task, TaskSet
 
 CALC = '''"""A tiny shop ledger used as the fixture repository."""
 
@@ -94,7 +95,11 @@ BASE_FILES = {
 }
 
 
-def make_fixture_repo(path: Path, branches: dict[str, dict[str, str | None]] | None = None) -> Path:
+def make_fixture_repo(
+    path: Path,
+    branches: dict[str, dict[str, str | None]] | None = None,
+    files: dict[str, str] | None = None,
+) -> Path:
     """Write the fixture repository on ``main``, plus one ``task/<id>`` branch per entry.
 
     Everything goes through one ``git fast-import``: starting git is slow on Windows and
@@ -118,9 +123,9 @@ def make_fixture_repo(path: Path, branches: dict[str, dict[str, str | None]] | N
             else:
                 stream.append(f"M 100644 inline {name}\n{data(content)}")
 
-    commit("main", "Initial fixture", dict(BASE_FILES))
+    commit("main", "Initial fixture", dict(files or BASE_FILES))
     for task_id, edits in (branches or {}).items():
-        commit(f"task/{task_id}", task_id, edits, parent="refs/heads/main^0")
+        commit(f"task/{task_id}", task_id, edits, parent="refs/heads/main")
     subprocess.run(
         ["git", "-C", str(path), "fast-import", "--quiet"],
         input="".join(stream).encode(),
@@ -136,7 +141,7 @@ def _replace(text: str, old: str, new: str) -> str:
     return text.replace(old, new, 1)
 
 
-def planted_tasks() -> dict:
+def _planted() -> list[dict]:
     """Seven tasks for the fixture repository. Expected queue outcome, in order:
 
     discount-validate  merged
@@ -183,44 +188,50 @@ def planted_tasks() -> dict:
         "import unittest\n\nimport calc\n\n\nclass MultiplyTest(unittest.TestCase):\n"
         "    def test_multiply(self):\n        self.assertEqual(calc.multiply(3, 4), 12)\n"
     )
-    return {
-        "base": "main",
-        "test_command": TEST_COMMAND,
-        "tasks": [
-            {
-                "id": "discount-validate",
-                "description": "Give apply_discount in calc.py a docstring and a range check",
-                "edits": {"calc.py": discount_validate},
-            },
-            {
-                "id": "discount-round",
-                "description": "Round the result of apply_discount in calc.py to two decimals",
-                "edits": {"calc.py": discount_round},
-            },
-            {
-                "id": "rename-total",
-                "description": "Rename total to grand_total in calc.py and update its callers",
-                "edits": {"calc.py": rename_total, "tests/test_calc.py": rename_total_tests},
-            },
-            {
-                "id": "report-total",
-                "description": "Make describe in report.py include the cart total",
-                "edits": {"report.py": report_total, "tests/test_calc.py": report_total_tests},
-            },
-            {
-                "id": "subtract-comment",
-                "description": "Comment in subtract that the result may be negative",
-                "edits": {"calc.py": subtract_comment},
-            },
-            {
-                "id": "subtract-abs",
-                "description": "Make subtract return the absolute difference",
-                "edits": {"calc.py": subtract_abs},
-            },
-            {
-                "id": "multiply",
-                "description": "Add a multiply function to calc.py with its own test file",
-                "edits": {"calc.py": multiply, "tests/test_multiply.py": multiply_tests},
-            },
-        ],
-    }
+    return [
+        {
+            "id": "discount-validate",
+            "description": "Give apply_discount in calc.py a docstring and a range check",
+            "edits": {"calc.py": discount_validate},
+        },
+        {
+            "id": "discount-round",
+            "description": "Round the result of apply_discount in calc.py to two decimals",
+            "edits": {"calc.py": discount_round},
+        },
+        {
+            "id": "rename-total",
+            "description": "Rename total to grand_total in calc.py and update its callers",
+            "edits": {"calc.py": rename_total, "tests/test_calc.py": rename_total_tests},
+        },
+        {
+            "id": "report-total",
+            "description": "Make describe in report.py include the cart total",
+            "edits": {"report.py": report_total, "tests/test_calc.py": report_total_tests},
+        },
+        {
+            "id": "subtract-comment",
+            "description": "Comment in subtract that the result may be negative",
+            "edits": {"calc.py": subtract_comment},
+        },
+        {
+            "id": "subtract-abs",
+            "description": "Make subtract return the absolute difference",
+            "edits": {"calc.py": subtract_abs},
+        },
+        {
+            "id": "multiply",
+            "description": "Add a multiply function to calc.py with its own test file",
+            "edits": {"calc.py": multiply, "tests/test_multiply.py": multiply_tests},
+        },
+    ]
+
+
+PLANTED = _planted()
+PLANTED_EDITS = {task["id"]: task["edits"] for task in PLANTED}
+
+
+def planted_taskset(*ids: str) -> TaskSet:
+    """The planted tasks, or only the named ones, in queue order."""
+    tasks = [Task(t["id"], t["description"]) for t in PLANTED if not ids or t["id"] in ids]
+    return TaskSet(tasks, test_command=TEST_COMMAND)
