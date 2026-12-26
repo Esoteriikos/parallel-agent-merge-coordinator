@@ -14,6 +14,7 @@ from pathlib import Path
 from merge_coordinator import gitutil
 from merge_coordinator.scan import is_python, owners_of_range, scan_source
 
+ERROR_LINE = re.compile(r"^(E\s+)?[\w.]*(Error|Exception|Failure)\b|^(FAILED|ERROR|FAIL)\b.*::?")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -175,6 +176,12 @@ class TestRun:
     seconds: float
     output_tail: str
 
+    def failure_lines(self, limit: int = 5) -> list[str]:
+        """The lines that name an error, or the end of the output if none do."""
+        lines = self.output_tail.splitlines()
+        errors = list(dict.fromkeys(x.strip() for x in lines if ERROR_LINE.match(x)))
+        return (errors or lines)[-limit:]
+
     def to_dict(self) -> dict:
         return {
             "commit": self.commit,
@@ -231,6 +238,7 @@ class SuiteRunner:
     def ensure_worktree(self, commit: str) -> None:
         if not (self.worktree / ".git").exists():
             self.worktree.parent.mkdir(parents=True, exist_ok=True)
+            gitutil.git(self.repo, "worktree", "prune")  # forget one deleted by hand
             gitutil.git(self.repo, "worktree", "add", "-q", "--detach", str(self.worktree), commit)
         else:
             gitutil.git(self.worktree, "checkout", "-q", "--detach", commit)
