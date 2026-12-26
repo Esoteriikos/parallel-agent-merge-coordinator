@@ -25,7 +25,7 @@ jobs:
             command: scripts/measure_failures.py --seeds 40
           - name: agents
             setup: git fetch -q origin "$AGENTS_BASE:refs/heads/agents-base"
-            command: scripts/measure_agents.py "$AGENTS_BASE"
+            command: scripts/measure_agents.py "$AGENTS_BASE" --record run.jsonl
           - name: load
             setup: git clone -q --depth 1 --branch 5.2 https://github.com/django/django ../django
             command: scripts/measure_load.py ../django
@@ -51,3 +51,5 @@ jobs:
         run: ${{ matrix.setup }}
       - run: uv run python ${{ matrix.command }} --out out.json
       - run: cat out.json
+      - if: matrix.name == 'agents'
+        run: base64 -w 0 run.jsonl

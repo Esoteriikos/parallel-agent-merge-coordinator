@@ -2,6 +2,14 @@
 
 Runs several coding agents on one repository at the same time and merges their work through a test gate. It answers one question: can their changes land together without breaking the repository, and if not, which two disagree?
 
+![The merge board. A table lists seven agents with their state, a timeline, the files and functions they touched, and why three are held. Below are the conflicting pairs, the test runs and the events. The selected pair shows two changes side by side: one agent renames the function owner_of, the other adds a call to it.](docs/board.png)
+
+*The optional board, showing the merge of seven branches that Claude agents wrote on this repository at the same time. This is a replay of the merge, recorded on a CI machine. Look at the last row: the agent on the left renames `owner_of`, and the one on the right starts to call it.*
+
+```sh
+uv run mergecoord board results/agents-run.jsonl --open
+```
+
 ## Quickstart
 
 Needs Python 3.12+, git 2.38+, [uv](https://docs.astral.sh/uv/) and any server that speaks the OpenAI chat completions API.
@@ -19,6 +27,19 @@ Branches that already exist, from any agent or person, go through the same gate:
 
 ```sh
 uv run mergecoord merge ../your-repo feature-a feature-b feature-c --base main --test "python -m pytest -q"
+```
+
+To watch, start the board in a second terminal. It follows the run as it happens, and opens finished ones too:
+
+```sh
+uv run mergecoord board ../your-repo --open
+```
+
+It shows each agent's state and timeline, the pairs that conflict with both changes side by side, every test run, and the command for each held task. It only reads, answers this machine only and needs no extra packages. The two commands it offers:
+
+```sh
+uv run mergecoord land ../your-repo task-id   # test it on the integration branch, and merge it if it passes
+uv run mergecoord drop ../your-repo task-id   # delete its branch and worktree, and print how to bring it back
 ```
 
 `run` does this:
