@@ -15,68 +15,88 @@ uv run mergecoord run ../your-repo --tasks tasks.json --base-url http://localhos
 
 `tasks.json` names the base branch, the test command and the tasks. [examples/tasks.json](examples/tasks.json) shows the format. The API key is read from `OPENAI_API_KEY`; the base URL and model can also come from the environment, see [.env.example](.env.example).
 
-The command:
+Branches that already exist, from any agent or person, go through the same gate:
 
-1. runs your tests on the base branch, and stops if they fail;
-2. gives each task a git worktree and a `task/<id>` branch;
-3. runs the agents, four at a time by default (`--jobs`);
-4. merges the results one by one into the `integration` branch, only when the merged tree passes.
-
-Your base branch and working copy are not changed. The test command executes what the agents wrote, so run it in a container when you do not trust the model or the tasks. If a task or integration branch already exists, the command stops unless you pass `--reset`, which replaces it.
-
-It then prints a report. This one is from the repository the tests use, with prepared changes that contain one conflict of each kind (symbol and file lists shortened):
-
-```text
-merged  discount-validate      calc.py
-HELD    discount-round         calc.py
-        structural conflict with discount-validate: both tasks changed the same function or class
-          - calc.py::apply_discount
-merged  rename-total           calc.py, tests/test_calc.py
-HELD    report-total           report.py, tests/test_calc.py
-        behavioural conflict with rename-total: each task passes the tests alone; the merged tree of the two fails them
-          - ImportError: cannot import name 'total' from 'calc'
-merged  subtract-comment       calc.py
-HELD    subtract-abs           calc.py
-        textual conflict with subtract-comment: git cannot merge these files without conflict markers
-          - calc.py
-merged  multiply               calc.py, tests/test_multiply.py
-
-merged 4 of 7 tasks into integration; 3 held; 10 test runs
+```sh
+uv run mergecoord merge ../your-repo feature-a feature-b feature-c --base main --test "python -m pytest -q"
 ```
 
-`--json report.json` writes everything, including the files and functions each task was expected to touch and the ones it did.
+`run` does this:
+
+1. It runs your tests on the base branch, and stops if they fail.
+2. It gives each task a git worktree and a `task/<id>` branch.
+3. It runs the agents side by side. An edit that does not apply, or that fails the tests, goes back to the model for another try.
+4. It predicts conflicts from the code, picks the tasks that can land together, and tests them as one batch.
+5. It moves the `integration` branch only to commits whose full test run passed.
+
+Your base branch and working copy are not changed. An existing task or integration branch is kept unless you pass `--reset`. The test command executes what the agents wrote, so run it in a container when you do not trust the model or the tasks.
+
+The report names each held task, its partner and the reason. This is from seven Claude agents that worked on this repository at the same time (symbol lists left out):
+
+```text
+merged  rename-owner-of        merge_coordinator/scan.py, tests/test_scan.py
+HELD    symbols-in-range       merge_coordinator/scan.py, tests/test_describe_line.py
+        reference conflict with rename-owner-of: one task uses what the other removed or changed the arguments of
+          - rename-owner-of removed merge_coordinator.scan::owner_of, symbols-in-range uses it
+```
 
 ## Results
 
-It stops 10 of 12 conflicts that would break the repository. Merging with git alone stops 3, and git followed by the test suite stops 7.
+All numbers are from GitHub-hosted 4-core Linux runners with Python 3.13, at commit `3ff3ea2`. Full tables, method and settings are in [docs/writeup.md](docs/writeup.md).
 
-| Method | Conflicts stopped, of 12 | Time per pair |
+**Seven real agents at once.** Seven Claude Sonnet agents each did one task on this repository, without knowing of the others. Git merges all seven branches without a conflict, and the result fails the tests.
+
+| Method | Landed | Result passes the tests | Test runs |
+| --- | --- | --- | --- |
+| Baseline: git merge | 7 | no | 0 |
+| Baseline: git merge, tests after each | 6 | yes | 7 |
+| This project, `--on-structural merge` | 6 | yes | 2 |
+
+It finds the broken pair before running a test, and names it. By default it also holds two tasks for review because they edited the same function as another task. Command: `python scripts/measure_agents.py 6e3f53e`, data: [results/agents.json](results/agents.json).
+
+**Conflicts stopped.** Fifteen pairs of changes that cannot land together, written for this comparison. Git or a test catches seven of them, and nothing but reading the code catches the rest.
+
+| Method | Stopped, of 15 | Time per pair |
 | --- | --- | --- |
-| Baseline: git merge | 3 | 0.002 s |
-| Baseline: git merge, then tests | 7 | 0.122 s |
-| This project | 10 | 0.133 s |
+| Baseline: git merge | 3 | 0.003 s |
+| Baseline: git merge, then tests | 7 | 0.124 s |
+| This project | 13 | 0.141 s |
 
-It stops all three conflicts that pass the test suite and sit in one function, for about 0.01 s per pair.
+Command: `python scripts/measure_detection.py --repeats 5`, workload: [tests/pairs.py](tests/pairs.py), data: [results/detection.json](results/detection.json).
 
-```sh
-uv run python scripts/measure_detection.py --repeats 5
-```
+**Real projects.** 1,508 pairs of nearby changes from eight open-source Python projects, replayed as if two agents had made them at once. All of them landed upstream, and the tool lets 98.5% through. Command: `python scripts/measure_history.py ../history/* --commits 100`, data: [results/history.json](results/history.json).
 
-Workload: the 17 pairs of changes in [tests/pairs.py](tests/pairs.py), written for this comparison. Hardware: a 4-core GitHub-hosted Linux runner with Python 3.13.5 and git 2.56.1, at commit `9b6a028`. The full numbers are in [results/detection.json](results/detection.json), and [docs/writeup.md](docs/writeup.md) covers the method.
+**Fewer test runs, nothing broken let in.** Generated repositories with sixteen task branches, some of which conflict or fail, 20 repositories per row. The baseline tests one batch and halves it on failure, as merge queues do.
+
+| Troubles among 16 tasks | Test runs, halving | Test runs, this project | Broken landed, halving | Broken landed, this project |
+| --- | --- | --- | --- | --- |
+| 1 | 5.4 | 3.7 | 2 | 0 |
+| 2 | 7.6 | 5.55 | 3 | 0 |
+| 4 | 13.35 | 12.55 | 7 | 0 |
+
+These runs include the ones that find and name the partner of each held task. Command: `python scripts/measure_queue.py --seeds 20`, data: [results/queue.json](results/queue.json).
+
+**Large repository, many agents.** 64 agents at once on Django 5.2, 2,818 Python files. All 64 changes landed with 2 test runs, and comparing every pair took 1.2 s. Command: `python scripts/measure_load.py ../django`, data: [results/load.json](results/load.json).
+
+**A small open model, end to end.** `qwen2.5-coder:7b` on the runner's CPU did seven tasks, four landed, and the integration branch passes the tests. Command: `python scripts/live_run.py --base-url http://localhost:11434/v1 --model qwen2.5-coder:7b`, data: [results/live-run.json](results/live-run.json).
 
 ## Design
 
-The hard problem is the conflict git cannot see. Git compares lines, so two edits to different lines of one function merge cleanly. So does a rename next to a new caller of the old name. Three checks run before the integration branch moves:
+The hard problem is the conflict git cannot see. Git compares lines, so a rename merges cleanly next to a new caller of the old name. So do two edits to different lines of one function.
 
-- **Textual:** `git merge-tree` merges the two commits in memory, without a checkout.
-- **Structural:** changed lines are mapped to the function or class that contains them, using Python's `ast` on both the old and new file. Two tasks that changed the same one conflict.
-- **Behavioural:** the test command runs on the merged tree. On failure, the task is tested alone and then with each merged task, to name the partner.
+- **Textual check:** `git merge-tree` merges two commits in memory, without a checkout.
+- **Same-code check:** both versions of each changed file are parsed, and every function, class and module-level name is compared. Two tasks that changed the same one in different ways conflict. Comments, docstrings and formatting do not count.
+- **Call-graph check:** what one task removed, or changed the arguments of, is compared with what the other newly uses. Imports, aliases, relative imports and shadowed names are followed.
+- **Planner:** predicted conflicts form a graph over the tasks. The planner drops the fewest tasks that settle it and tests the rest as one batch.
+- **When a batch fails:** the tasks whose files the failure names are set aside first, then those that depend on each other, then a binary search finds the task that turned the tests red.
+- **Failures:** a failing run is repeated before a task is held for it, so a flaky test holds nobody. A crashed or hung agent costs only its own task. A run that was killed leaves `integration` at a tested commit, and the same command can be given again.
 
 Choices rejected:
 
-- **Merging everything, then testing once.** It costs fewer test runs, but a failure does not say which tasks disagree, and the branch is broken until someone finds out.
-- **Asking the model for diffs.** Models often get hunk headers wrong. Full file contents always apply, and git computes the diff.
-- **Merging when the same function changed but tests pass.** This is available as `--on-structural merge`. Holding is the default because the three same-function conflicts above all passed the tests.
+- **Asking the model for whole files.** A 7B model dropped functions it was not asked to touch, and one of seven tasks landed. With search-and-replace edits and retries, four do.
+- **Testing after every merge.** It costs a run per task even when nothing is wrong. One batch costs one.
+- **Holding tasks that merely depend on each other.** Most such pairs are fine. They are used to look in the right place first when tests fail.
+- **Deciding by changed lines.** A new method would then conflict with every edit to its class.
 
 ## Licence
 

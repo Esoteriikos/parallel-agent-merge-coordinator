@@ -1,0 +1,347 @@
+{
+  "model": "qwen2.5-coder:7b",
+  "commit": "a1f8eac5b6ea44d35218c784c88b64c96016291c",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "cpu_count": 4,
+  "python": "3.13.5",
+  "exit_code": 0,
+  "integration_passes_tests": true,
+  "report": {
+    "repo": "/tmp/tmp87d1qvr2/shop",
+    "base": "main",
+    "base_commit": "dd81058c5ee48bbbd8ad2b43f19e3ee8896b82a0",
+    "integration_branch": "integration",
+    "integration_commit": "df2fb881ec4acf2181dc1c15ac917ecb3bae7f55",
+    "agent": "openai",
+    "test_command": "python -m unittest discover -q -s tests -t .",
+    "outcomes": [
+      {
+        "task_id": "discount-validate",
+        "status": "merged",
+        "commit": "c3e2c1a3cc1e1b9d18601f6449a0373c5261ea4f",
+        "changed_files": [
+          "calc.py"
+        ],
+        "changed_symbols": [
+          "calc.py::Cart.sum",
+          "calc.py::apply_discount"
+        ],
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::apply_discount"
+        ],
+        "outside_expected": [],
+        "conflicts": [],
+        "integration_commit": "df2fb881ec4acf2181dc1c15ac917ecb3bae7f55",
+        "seconds": 0.132
+      },
+      {
+        "task_id": "discount-round",
+        "status": "held",
+        "commit": "586c91861aa0a9ad23d9beeabd1e0a9845278c0d",
+        "changed_files": [
+          "calc.py"
+        ],
+        "changed_symbols": [
+          "calc.py::Cart.sum",
+          "calc.py::apply_discount"
+        ],
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::apply_discount"
+        ],
+        "outside_expected": [],
+        "conflicts": [
+          {
+            "kind": "textual",
+            "task": "discount-round",
+            "partner": "discount-validate",
+            "details": [
+              "calc.py"
+            ],
+            "explanation": "git cannot merge these files without conflict markers"
+          }
+        ],
+        "integration_commit": null,
+        "seconds": 0.008
+      },
+      {
+        "task_id": "rename-total",
+        "status": "held",
+        "commit": "0e0a1333ad9b73f452e90091d37c6e4a29fe0a22",
+        "changed_files": [
+          "calc.py"
+        ],
+        "changed_symbols": [
+          "calc.py::Cart",
+          "calc.py::Cart.grand_total",
+          "calc.py::add",
+          "calc.py::apply_discount",
+          "calc.py::grand_total",
+          "calc.py::subtract"
+        ],
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::total"
+        ],
+        "outside_expected": [],
+        "conflicts": [
+          {
+            "kind": "textual",
+            "task": "rename-total",
+            "partner": "discount-validate",
+            "details": [
+              "calc.py"
+            ],
+            "explanation": "git cannot merge these files without conflict markers"
+          }
+        ],
+        "integration_commit": null,
+        "seconds": 0.008
+      },
+      {
+        "task_id": "report-total",
+        "status": "held",
+        "commit": "0e38bc9cfca60a8a0c1cc1cba82007af34ce864f",
+        "changed_files": [
+          "report.py"
+        ],
+        "changed_symbols": [
+          "report.py::describe"
+        ],
+        "expected_files": [
+          "report.py"
+        ],
+        "expected_symbols": [
+          "report.py::describe"
+        ],
+        "outside_expected": [],
+        "conflicts": [
+          {
+            "kind": "self",
+            "task": "report-total",
+            "partner": null,
+            "details": [
+              "ERROR: test_cart (tests.test_calc.CalcTest.test_cart)",
+              "AttributeError: 'Cart' object has no attribute 'total'"
+            ],
+            "explanation": "the task's own branch fails the tests on top of the base"
+          }
+        ],
+        "integration_commit": null,
+        "seconds": 0.245
+      },
+      {
+        "task_id": "subtract-comment",
+        "status": "held",
+        "commit": "305ed6298879db83748beb0fe122b6e6c76e2073",
+        "changed_files": [
+          "calc.py"
+        ],
+        "changed_symbols": [
+          "calc.py::Cart",
+          "calc.py::Cart.__init__",
+          "calc.py::Cart.add_item",
+          "calc.py::Cart.sum",
+          "calc.py::add",
+          "calc.py::apply_discount",
+          "calc.py::subtract",
+          "calc.py::total"
+        ],
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::subtract"
+        ],
+        "outside_expected": [],
+        "conflicts": [
+          {
+            "kind": "textual",
+            "task": "subtract-comment",
+            "partner": "discount-validate",
+            "details": [
+              "calc.py"
+            ],
+            "explanation": "git cannot merge these files without conflict markers"
+          }
+        ],
+        "integration_commit": null,
+        "seconds": 0.009
+      },
+      {
+        "task_id": "subtract-abs",
+        "status": "held",
+        "commit": "19aadec816a2a33122cc198fb2e9d50748e42346",
+        "changed_files": [
+          "calc.py"
+        ],
+        "changed_symbols": [
+          "calc.py::Cart.sum",
+          "calc.py::subtract"
+        ],
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::subtract"
+        ],
+        "outside_expected": [],
+        "conflicts": [
+          {
+            "kind": "textual",
+            "task": "subtract-abs",
+            "partner": "discount-validate",
+            "details": [
+              "calc.py"
+            ],
+            "explanation": "git cannot merge these files without conflict markers"
+          }
+        ],
+        "integration_commit": null,
+        "seconds": 0.01
+      },
+      {
+        "task_id": "multiply",
+        "status": "held",
+        "commit": "9513aed2f385d9f0d3542ed1bc8f2461d64b1e6f",
+        "changed_files": [
+          "calc.py",
+          "tests/test_calc.py"
+        ],
+        "changed_symbols": [
+          "calc.py::multiply",
+          "calc.py::total",
+          "tests/test_calc.py::CalcTest",
+          "tests/test_calc.py::CalcTest.test_add",
+          "tests/test_calc.py::CalcTest.test_cart",
+          "tests/test_calc.py::CalcTest.test_discount",
+          "tests/test_calc.py::CalcTest.test_subtract",
+          "tests/test_calc.py::CalcTest.test_total",
+          "tests/test_calc.py::test_add",
+          "tests/test_calc.py::test_apply_discount",
+          "tests/test_calc.py::test_multiply",
+          "tests/test_calc.py::test_subtract",
+          "tests/test_calc.py::test_total"
+        ],
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [],
+        "outside_expected": [
+          "tests/test_calc.py"
+        ],
+        "conflicts": [
+          {
+            "kind": "textual",
+            "task": "multiply",
+            "partner": "discount-validate",
+            "details": [
+              "calc.py"
+            ],
+            "explanation": "git cannot merge these files without conflict markers"
+          }
+        ],
+        "integration_commit": null,
+        "seconds": 0.009
+      }
+    ],
+    "agent_errors": {},
+    "test_runs": 4,
+    "seconds": 478.284,
+    "on_structural": "hold",
+    "agent_seconds": 477.67,
+    "assignments": [
+      {
+        "task_id": "discount-validate",
+        "branch": "task/discount-validate",
+        "worktree": "/tmp/tmp87d1qvr2/shop/.mergecoord/worktrees/discount-validate",
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::apply_discount"
+        ]
+      },
+      {
+        "task_id": "discount-round",
+        "branch": "task/discount-round",
+        "worktree": "/tmp/tmp87d1qvr2/shop/.mergecoord/worktrees/discount-round",
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::apply_discount"
+        ]
+      },
+      {
+        "task_id": "rename-total",
+        "branch": "task/rename-total",
+        "worktree": "/tmp/tmp87d1qvr2/shop/.mergecoord/worktrees/rename-total",
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::total"
+        ]
+      },
+      {
+        "task_id": "report-total",
+        "branch": "task/report-total",
+        "worktree": "/tmp/tmp87d1qvr2/shop/.mergecoord/worktrees/report-total",
+        "expected_files": [
+          "report.py"
+        ],
+        "expected_symbols": [
+          "report.py::describe"
+        ]
+      },
+      {
+        "task_id": "subtract-comment",
+        "branch": "task/subtract-comment",
+        "worktree": "/tmp/tmp87d1qvr2/shop/.mergecoord/worktrees/subtract-comment",
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::subtract"
+        ]
+      },
+      {
+        "task_id": "subtract-abs",
+        "branch": "task/subtract-abs",
+        "worktree": "/tmp/tmp87d1qvr2/shop/.mergecoord/worktrees/subtract-abs",
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": [
+          "calc.py::subtract"
+        ]
+      },
+      {
+        "task_id": "multiply",
+        "branch": "task/multiply",
+        "worktree": "/tmp/tmp87d1qvr2/shop/.mergecoord/worktrees/multiply",
+        "expected_files": [
+          "calc.py"
+        ],
+        "expected_symbols": []
+      }
+    ]
+  },
+  "diffs": {
+    "discount-validate": "diff --git a/calc.py b/calc.py\nindex 20bc184..4aeefa3 100644\n--- a/calc.py\n+++ b/calc.py\n@@ -1,28 +1,33 @@\n-\"\"\"A tiny shop ledger used as the fixture repository.\"\"\"\n-\n-\n def add(a, b):\n     return a + b\n \n-\n def subtract(a, b):\n     return a - b\n \n-\n def apply_discount(price, percent):\n+    \"\"\"Apply a discount to a price.\n+\n+    Args:\n+        price (float): The original price.\n+        percent (float): The discount percentage (0-100).\n+\n+    Returns:\n+        float: The discounted price.\n+\n+    Raises:\n+        ValueError: If percent is not in the range 0-100.\n+    \"\"\"\n     if percent < 0 or percent > 100:\n         raise ValueError(\"percent out of range\")\n     discount = price * percent / 100\n     return price - discount\n \n-\n def total(prices):\n     result = 0\n     for price in prices:\n         result = add(result, price)\n     return result\n \n-\n class Cart:\n     def __init__(self):\n         self.items = []\n@@ -31,4 +36,4 @@ class Cart:\n         self.items.append(price)\n \n     def sum(self):\n-        return total(self.items)\n+        return total(self.items)\n\\ No newline at end of file\n",
+    "discount-round": "diff --git a/calc.py b/calc.py\nindex 20bc184..ad7b2d1 100644\n--- a/calc.py\n+++ b/calc.py\n@@ -1,3 +1,5 @@\n+from decimal import Decimal\n+\n \"\"\"A tiny shop ledger used as the fixture repository.\"\"\"\n \n \n@@ -13,7 +15,7 @@ def apply_discount(price, percent):\n     if percent < 0 or percent > 100:\n         raise ValueError(\"percent out of range\")\n     discount = price * percent / 100\n-    return price - discount\n+    return round(price - discount, 2)\n \n \n def total(prices):\n@@ -31,4 +33,4 @@ class Cart:\n         self.items.append(price)\n \n     def sum(self):\n-        return total(self.items)\n+        return total(self.items)\n\\ No newline at end of file\n",
+    "rename-total": "diff --git a/calc.py b/calc.py\nindex 20bc184..4ad5430 100644\n--- a/calc.py\n+++ b/calc.py\n@@ -1,19 +1,4 @@\n-\"\"\"A tiny shop ledger used as the fixture repository.\"\"\"\n-\n-\n-def add(a, b):\n-    return a + b\n-\n-\n-def subtract(a, b):\n-    return a - b\n-\n-\n-def apply_discount(price, percent):\n-    if percent < 0 or percent > 100:\n-        raise ValueError(\"percent out of range\")\n-    discount = price * percent / 100\n-    return price - discount\n+from . import add, subtract, apply_discount\n \n \n def total(prices):\n@@ -22,6 +7,11 @@ def total(prices):\n         result = add(result, price)\n     return result\n \n+def grand_total(prices):\n+    result = 0\n+    for price in prices:\n+        result = add(result, price)\n+    return result\n \n class Cart:\n     def __init__(self):\n@@ -32,3 +22,6 @@ class Cart:\n \n     def sum(self):\n         return total(self.items)\n+\n+    def grand_total(self):\n+        return grand_total(self.items)\n",
+    "report-total": "diff --git a/report.py b/report.py\nindex 71b321f..099eee6 100644\n--- a/report.py\n+++ b/report.py\n@@ -1,7 +1,5 @@\n-\"\"\"Formatting for the fixture repository.\"\"\"\n-\n from calc import Cart\n \n \n def describe(cart: Cart) -> str:\n-    return f\"{len(cart.items)} items\"\n+    return f'{len(cart.items)} items, total: {cart.total}'\n\\ No newline at end of file\n",
+    "subtract-comment": "diff --git a/calc.py b/calc.py\nindex 20bc184..3e6bc95 100644\n--- a/calc.py\n+++ b/calc.py\n@@ -1,34 +1,3 @@\n-\"\"\"A tiny shop ledger used as the fixture repository.\"\"\"\n-\n-\n-def add(a, b):\n-    return a + b\n-\n-\n def subtract(a, b):\n-    return a - b\n-\n-\n-def apply_discount(price, percent):\n-    if percent < 0 or percent > 100:\n-        raise ValueError(\"percent out of range\")\n-    discount = price * percent / 100\n-    return price - discount\n-\n-\n-def total(prices):\n-    result = 0\n-    for price in prices:\n-        result = add(result, price)\n-    return result\n-\n-\n-class Cart:\n-    def __init__(self):\n-        self.items = []\n-\n-    def add_item(self, price):\n-        self.items.append(price)\n-\n-    def sum(self):\n-        return total(self.items)\n+    # The result may be negative\n+    return a - b\n\\ No newline at end of file\n",
+    "subtract-abs": "diff --git a/calc.py b/calc.py\nindex 20bc184..9807fc4 100644\n--- a/calc.py\n+++ b/calc.py\n@@ -1,13 +1,8 @@\n-\"\"\"A tiny shop ledger used as the fixture repository.\"\"\"\n-\n-\n def add(a, b):\n     return a + b\n \n-\n def subtract(a, b):\n-    return a - b\n-\n+    return abs(a - b)\n \n def apply_discount(price, percent):\n     if percent < 0 or percent > 100:\n@@ -15,14 +10,12 @@ def apply_discount(price, percent):\n     discount = price * percent / 100\n     return price - discount\n \n-\n def total(prices):\n     result = 0\n     for price in prices:\n         result = add(result, price)\n     return result\n \n-\n class Cart:\n     def __init__(self):\n         self.items = []\n@@ -31,4 +24,4 @@ class Cart:\n         self.items.append(price)\n \n     def sum(self):\n-        return total(self.items)\n+        return total(self.items)\n\\ No newline at end of file\n",
+    "multiply": "diff --git a/calc.py b/calc.py\nindex 20bc184..26a234c 100644\n--- a/calc.py\n+++ b/calc.py\n@@ -1,27 +1,28 @@\n+from typing import List\n+\n \"\"\"A tiny shop ledger used as the fixture repository.\"\"\"\n \n \n def add(a, b):\n     return a + b\n \n-\n def subtract(a, b):\n     return a - b\n \n-\n def apply_discount(price, percent):\n     if percent < 0 or percent > 100:\n         raise ValueError(\"percent out of range\")\n     discount = price * percent / 100\n     return price - discount\n \n-\n-def total(prices):\n+def total(prices: List[float]) -> float:\n     result = 0\n     for price in prices:\n         result = add(result, price)\n     return result\n \n+def multiply(a, b):\n+    return a * b\n \n class Cart:\n     def __init__(self):\ndiff --git a/tests/test_calc.py b/tests/test_calc.py\nindex d25a1c4..499563d 100644\n--- a/tests/test_calc.py\n+++ b/tests/test_calc.py\n@@ -1,29 +1,21 @@\n-import unittest\n+from calc import add, subtract, apply_discount, total, multiply\n \n-import calc\n-import report\n \n+def test_add():\n+    assert add(1, 2) == 3\n \n-class CalcTest(unittest.TestCase):\n-    def test_add(self):\n-        self.assertEqual(calc.add(2, 3), 5)\n \n-    def test_subtract(self):\n-        self.assertEqual(calc.subtract(5, 3), 2)\n+def test_subtract():\n+    assert subtract(5, 3) == 2\n \n-    def test_discount(self):\n-        self.assertEqual(calc.apply_discount(200, 10), 180)\n \n-    def test_total(self):\n-        self.assertEqual(calc.total([1, 2, 3]), 6)\n+def test_apply_discount():\n+    assert apply_discount(100, 10) == 90\n \n-    def test_cart(self):\n-        cart = calc.Cart()\n-        cart.add_item(4)\n-        cart.add_item(6)\n-        self.assertEqual(cart.sum(), 10)\n-        self.assertEqual(report.describe(cart), \"2 items\")\n \n+def test_total():\n+    assert total([10, 20, 30]) == 60\n \n-if __name__ == \"__main__\":\n-    unittest.main()\n+\n+def test_multiply():\n+    assert multiply(4, 3) == 12\n"
+  }
+}
