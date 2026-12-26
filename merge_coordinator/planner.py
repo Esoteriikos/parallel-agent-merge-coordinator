@@ -29,15 +29,20 @@ class Policy:
 
     ``structural`` and ``reference`` hold a task on that finding alone. ``choose`` drops the
     fewest tasks to resolve predicted conflicts, otherwise the earlier task wins. ``batch``
-    tests many tasks in one run. ``suspects`` splits a failed batch at the pairs that depend
-    on each other, otherwise in half.
+    tests many tasks in one run. When a batch fails, ``output`` sets aside the tasks whose
+    files the failure names, ``suspects`` those that depend on each other, and ``search``
+    looks for the task that turns the tests red by binary search. With none of them the
+    batch is halved. ``explain`` spends test runs on naming the partner of a held task.
     """
 
     structural: bool = True
     reference: bool = True
     choose: bool = True
     batch: bool = True
+    output: bool = True
     suspects: bool = True
+    search: bool = True
+    explain: bool = True
 
 
 @dataclass
