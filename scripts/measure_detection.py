@@ -31,6 +31,7 @@ from merge_coordinator.conflicts import (  # noqa: E402
     changed_symbols,
     merge_commit,
     merge_tree,
+    read_change,
     structural_overlap,
 )
 from tests.fixture import TEST_COMMAND, make_fixture_repo  # noqa: E402
@@ -49,7 +50,8 @@ def measure(repo: Path, runner: SuiteRunner, pair: Pair, repeats: int) -> dict:
 
         start = time.perf_counter()
         shared = structural_overlap(
-            changed_symbols(repo, "main", left), changed_symbols(repo, "main", right)
+            changed_symbols(read_change(repo, "main", left)),
+            changed_symbols(read_change(repo, "main", right)),
         )
         seconds["structural"].append(time.perf_counter() - start)
 

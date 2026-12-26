@@ -11,6 +11,7 @@ from merge_coordinator.conflicts import (
     merge_commit,
     merge_tree,
     parse_hunks,
+    read_change,
     run_shell,
     structural_overlap,
 )
@@ -44,7 +45,7 @@ def test_changed_symbols_survives_odd_paths_and_diff_settings(tmp_path: Path) ->
     edits: dict[str, str | None] = {paths[0]: after, paths[1]: after, paths[2]: None}
     repo = make_fixture_repo(tmp_path / "repo", {"edit": edits}, dict.fromkeys(paths, before))
     gitutil.git(repo, "config", "diff.noprefix", "true")
-    changed = changed_symbols(repo, "main", "task/edit")
+    changed = changed_symbols(read_change(repo, "main", "task/edit"))
     assert changed.by_file == {path: {"f"} for path in paths}
 
 
@@ -68,8 +69,8 @@ def test_clean_merge_tree_and_commit(planted_repo: Path) -> None:
 
 
 def test_structural_conflict_same_function_different_lines(planted_repo: Path) -> None:
-    a = changed_symbols(planted_repo, "main", "task/discount-validate")
-    b = changed_symbols(planted_repo, "main", "task/discount-round")
+    a = changed_symbols(read_change(planted_repo, "main", "task/discount-validate"))
+    b = changed_symbols(read_change(planted_repo, "main", "task/discount-round"))
     assert a.by_file == {"calc.py": {"apply_discount"}}
     assert b.by_file == {"calc.py": {"apply_discount"}}
     assert structural_overlap(a, b) == ["calc.py::apply_discount"]
@@ -78,8 +79,8 @@ def test_structural_conflict_same_function_different_lines(planted_repo: Path) -
 
 
 def test_changed_symbols_tracks_methods_and_tests(planted_repo: Path) -> None:
-    rename = changed_symbols(planted_repo, "main", "task/rename-total")
-    report = changed_symbols(planted_repo, "main", "task/report-total")
+    rename = changed_symbols(read_change(planted_repo, "main", "task/rename-total"))
+    report = changed_symbols(read_change(planted_repo, "main", "task/report-total"))
     assert rename.by_file["calc.py"] == {"total", "grand_total", "Cart.sum"}
     assert rename.by_file["tests/test_calc.py"] == {"CalcTest.test_total"}
     assert report.by_file["report.py"] == {"describe"}

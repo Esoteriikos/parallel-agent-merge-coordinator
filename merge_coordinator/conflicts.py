@@ -123,17 +123,42 @@ def parse_hunks(diff_text: str) -> dict[str, list[tuple[int, int, int, int]]]:
     return hunks
 
 
-def changed_symbols(repo: Path, base: str, ref: str) -> ChangedSymbols:
-    """Which functions and classes ``ref`` changed since ``base``, in old and new line numbers."""
+@dataclass
+class Change:
+    """The diff of one task and the sources of the Python files in it, read from git once."""
+
+    hunks: dict[str, list[tuple[int, int, int, int]]]
+    old: dict[str, str]
+    new: dict[str, str]
+
+    @property
+    def files(self) -> list[str]:
+        return sorted(self.hunks)
+
+
+def read_change(repo: Path, base: str, ref: str) -> Change:
     options = ["-U0", "--no-color", "--no-ext-diff", "--no-renames"]
     options += ["--src-prefix=a/", "--dst-prefix=b/"]  # the user's config may change these
     diff = gitutil.git(repo, "diff", *options, base, ref)
     hunks = parse_hunks(diff)
+    # Binary, empty and mode-only changes have no hunks; they still take part in a merge.
+    for path in gitutil.git(repo, "diff", "--name-only", "--no-renames", base, ref).splitlines():
+        hunks.setdefault(path, [])
+    python_files = [p for p in hunks if is_python(p)]
+    return Change(
+        hunks,
+        gitutil.show_files(repo, base, python_files),
+        gitutil.show_files(repo, ref, python_files),
+    )
+
+
+def changed_symbols(change: Change) -> ChangedSymbols:
+    """Which functions and classes a task changed, looking at old and new line numbers."""
+    hunks = change.hunks
     result = ChangedSymbols()
     python_files = [p for p in hunks if is_python(p)]
     result.non_python_files = sorted(p for p in hunks if not is_python(p))
-    old_sources = gitutil.show_files(repo, base, python_files)
-    new_sources = gitutil.show_files(repo, ref, python_files)
+    old_sources, new_sources = change.old, change.new
     for path in python_files:
         old_symbols = scan_source(old_sources.get(path, ""))
         new_symbols = scan_source(new_sources.get(path, ""))
@@ -245,14 +270,15 @@ class SuiteRunner:
             gitutil.git(self.worktree, "clean", "-qfdx")
 
     def run(self, commit: str) -> TestRun:
-        if commit in self.cache:
-            return self.cache[commit]
+        tree = gitutil.git(self.repo, "rev-parse", f"{commit}^{{tree}}").strip()
+        if tree in self.cache:
+            return self.cache[tree]
         self.ensure_worktree(commit)
         start = time.perf_counter()
         rc, output = run_shell(self.command, self.worktree, self.timeout)
         seconds = time.perf_counter() - start
         tail = "\n".join(output.strip().splitlines()[-25:])
         result = TestRun(commit, rc == 0, rc, seconds, tail)
-        self.cache[commit] = result
+        self.cache[tree] = result
         self.runs += 1
         return result

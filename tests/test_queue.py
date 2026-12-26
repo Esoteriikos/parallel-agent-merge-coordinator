@@ -10,6 +10,7 @@ from merge_coordinator import gitutil
 from merge_coordinator.agents import AgentError, AgentResult
 from merge_coordinator.cli import main
 from merge_coordinator.coordinator import coordinate, run_agents
+from merge_coordinator.planner import Policy
 from merge_coordinator.splitter import Assignment
 from merge_coordinator.tasks import Task, TaskSet
 from tests.chat import ChatStub
@@ -35,9 +36,9 @@ def test_queue_catches_every_planted_conflict(fixture_repo: Path) -> None:
     assert [(c.kind, c.partner) for c in structural] == [("structural", "discount-validate")]
     assert structural[0].details == ["calc.py::apply_discount"]
 
-    behavioural = by_id["report-total"].conflicts
-    assert [(c.kind, c.partner) for c in behavioural] == [("behavioural", "rename-total")]
-    assert any("import" in line.lower() for line in behavioural[0].details)
+    reference = by_id["report-total"].conflicts
+    assert [(c.kind, c.partner) for c in reference] == [("reference", "rename-total")]
+    assert "calc::total" in reference[0].details[0]
 
     textual = by_id["subtract-abs"].conflicts
     assert [(c.kind, c.partner) for c in textual] == [("textual", "subtract-comment")]
@@ -45,6 +46,9 @@ def test_queue_catches_every_planted_conflict(fixture_repo: Path) -> None:
 
     for task_id in ("discount-validate", "rename-total", "subtract-comment", "multiply"):
         assert by_id[task_id].conflicts == []
+
+    # Every conflict was predicted, so one run on the base and one on the batch were enough.
+    assert report.test_runs == 2
 
     # The integration branch holds exactly the merged tasks and passes the tests.
     integration = gitutil.rev_parse(fixture_repo, report.integration_branch)
@@ -71,7 +75,7 @@ def test_queue_catches_every_planted_conflict(fixture_repo: Path) -> None:
 def test_structural_policy_merge_reports_but_lands(fixture_repo: Path) -> None:
     tasks = planted_taskset("discount-validate", "discount-round")
     agent = PreparedAgent(PLANTED_EDITS)
-    report = coordinate(fixture_repo, tasks, agent, on_structural="merge")
+    report = coordinate(fixture_repo, tasks, agent, policy=Policy(structural=False))
     assert [o.status for o in report.outcomes] == ["merged", "merged"]
     assert report.outcomes[1].conflicts[0].kind == "structural"
     calc = gitutil.show_file(fixture_repo, report.integration_commit, "calc.py")

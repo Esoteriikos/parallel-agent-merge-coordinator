@@ -11,9 +11,9 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
-from merge_coordinator import gitutil
+from merge_coordinator.conflicts import Change, ChangedSymbols
 from merge_coordinator.scan import is_python
 
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -368,24 +368,41 @@ class Effect:
     changed: set[str] = field(default_factory=set)
     new_uses: set[Use] = field(default_factory=set)  # not there before
     touched_uses: set[Use] = field(default_factory=set)  # anywhere in code the task changed
-    paths: dict[str, str] = field(default_factory=dict)  # module -> path
+    altered: dict[str, set[str]] = field(default_factory=dict)  # path -> names that now differ
 
 
-def effect(repo: Path, base: str, ref: str) -> Effect:
-    """Compare the changed Python files of ``ref`` with ``base``. Reads only those files."""
-    diff = gitutil.git(repo, "diff", "--name-only", "--no-renames", base, ref)
-    paths = [p for p in diff.splitlines() if is_python(p)]
-    old_sources = gitutil.show_files(repo, base, paths)
-    new_sources = gitutil.show_files(repo, ref, paths)
+def effect(change: Change) -> Effect:
+    """What the changed Python files of a task did. Files that do not parse are skipped."""
     result = Effect()
-    for path in paths:
-        old = parse_module(path, old_sources.get(path))
-        new = parse_module(path, new_sources.get(path))
+    for path in filter(is_python, change.hunks):
+        old = parse_module(path, change.old.get(path))
+        new = parse_module(path, change.new.get(path))
         if old is None or new is None:
             continue
         _compare(result, old, new)
-        result.paths[new.name] = path
+        names = {
+            n for n in old.bodies.keys() | new.bodies if old.bodies.get(n) != new.bodies.get(n)
+        }
+        result.altered[path] = names
     return result
+
+
+def without_cosmetic(symbols: ChangedSymbols, result: Effect) -> ChangedSymbols:
+    """Drop functions where only comments, docstrings or formatting changed.
+
+    Two tasks may both touch such a function: at most one of them changes what it does.
+    """
+
+    def related(a: str, b: str) -> bool:
+        return a == b or a.startswith(b + ".") or b.startswith(a + ".")
+
+    kept = {
+        path: {n for n in names if any(related(n, m) for m in result.altered[path])}
+        if path in result.altered
+        else names
+        for path, names in symbols.by_file.items()
+    }
+    return ChangedSymbols({p: n for p, n in kept.items() if n}, symbols.non_python_files)
 
 
 def _compare(result: Effect, old: Module, new: Module) -> None:

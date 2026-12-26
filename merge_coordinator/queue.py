@@ -3,206 +3,237 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 from merge_coordinator import gitutil
-from merge_coordinator.agents import AgentResult
-from merge_coordinator.conflicts import (
-    ChangedSymbols,
-    MergeTreeResult,
-    SuiteRunner,
-    changed_symbols,
-    merge_commit,
-    merge_tree,
-    structural_overlap,
+from merge_coordinator.conflicts import SuiteRunner, TestRun, merge_commit, merge_tree
+from merge_coordinator.planner import (
+    TEXTUAL_REASON,
+    Candidate,
+    Comparison,
+    Facts,
+    Policy,
+    compare,
+    fewest_to_drop,
+    gather,
 )
 from merge_coordinator.report import Conflict, RunReport, TaskOutcome
-from merge_coordinator.splitter import Assignment, worktree_root
-from merge_coordinator.tasks import TaskSet
-
-
-@dataclass
-class Merged:
-    task_id: str
-    commit: str
-    symbols: ChangedSymbols
 
 
 class MergeQueue:
-    """Lands tasks one at a time on the integration branch, only when the merged tree passes.
+    """Lands tasks on the integration branch.
 
-    ``on_structural`` is ``hold`` (a task that changed a function another merged task also
-    changed is held even when tests pass) or ``merge`` (report it and merge anyway).
+    The branch only ever moves to a commit whose full test run passed. Conflicts predicted
+    from code are settled first, without tests. What is left is tested as one batch, and a
+    failing batch is split until the tasks responsible are found.
     """
 
     def __init__(
         self,
         repo: Path,
-        taskset: TaskSet,
-        assignments: list[Assignment],
-        results: list[AgentResult],
-        agent_name: str,
-        on_structural: str = "hold",
-        runner: SuiteRunner | None = None,
+        base: str,
+        integration_branch: str,
+        candidates: list[Candidate],
+        runner: SuiteRunner,
+        policy: Policy | None = None,
     ) -> None:
-        if on_structural not in ("hold", "merge"):
-            raise ValueError("on_structural must be 'hold' or 'merge'")
         self.repo = gitutil.toplevel(repo)
-        self.taskset = taskset
-        self.assignments = {a.task_id: a for a in assignments}
-        self.results = {r.task_id: r for r in results}
-        self.agent_name = agent_name
-        self.on_structural = on_structural
-        self.base_commit = gitutil.rev_parse(self.repo, taskset.base)
-        self.runner = runner or SuiteRunner(
-            self.repo, worktree_root(self.repo) / "_integration", taskset.test_command
-        )
+        self.base = base
+        self.base_commit = gitutil.rev_parse(self.repo, base)
+        self.branch = integration_branch
+        self.candidates = candidates
+        self.runner = runner
+        self.policy = policy or Policy()
+        self.tip = self.base_commit
+        self.landed: list[tuple[Facts, str]] = []  # with the commit that added each
+        self.reasons: dict[str, list[Conflict]] = {}
+        self.known = Comparison()
 
-    # -- helpers --
+    # -- building commits --
 
-    def _set_integration(self, commit: str) -> None:
-        ref = f"refs/heads/{self.taskset.integration_branch}"
-        gitutil.git(self.repo, "update-ref", ref, commit)
+    def _set_branch(self, commit: str) -> None:
+        gitutil.git(self.repo, "update-ref", f"refs/heads/{self.branch}", commit)
 
-    def _textual_conflicts(
-        self, task_id: str, candidate: MergeTreeResult, commit: str, merged: list[Merged]
-    ) -> list[Conflict]:
-        """If the candidate did not merge cleanly, name each merged task that causes it."""
-        if candidate.clean:
-            return []
-        why = "git cannot merge these files without conflict markers"
-        conflicts = []
-        for other in merged:
-            pair = merge_tree(self.repo, other.commit, commit)
+    def _merge(self, onto: str, task: Facts) -> str | None:
+        """Commit ``task`` merged onto a commit, or None if git reports a conflict."""
+        merged = merge_tree(self.repo, onto, task.commit)
+        if not merged.clean:
+            return None
+        message = f"Merge {task.task_id} into {self.branch}"
+        return merge_commit(self.repo, merged.tree, [onto, task.commit], message)
+
+    def _stack(self, group: list[Facts]) -> list[tuple[Facts, str]]:
+        """Merge tasks one after another onto the tip. Those git cannot merge are held."""
+        placed: list[tuple[Facts, str]] = []
+        tip = self.tip
+        for task in group:
+            commit = self._merge(tip, task)
+            if commit is None:
+                self._hold_textual(task, [t for t, _ in [*self.landed, *placed]], tip)
+                continue
+            placed.append((task, commit))
+            tip = commit
+        return placed
+
+    def _hold_textual(self, task: Facts, others: list[Facts], onto: str) -> None:
+        found = []
+        for other in others:
+            pair = merge_tree(self.repo, other.commit, task.commit)
             if not pair.clean:
                 files = pair.conflicted_files
-                conflicts.append(Conflict("textual", task_id, other.task_id, files, why))
-        return conflicts or [Conflict("textual", task_id, None, candidate.conflicted_files, why)]
+                reason = Conflict("textual", task.task_id, other.task_id, files, TEXTUAL_REASON)
+                found.append(reason)
+        if not found:
+            files = merge_tree(self.repo, onto, task.commit).conflicted_files
+            found = [Conflict("textual", task.task_id, None, files, TEXTUAL_REASON)]
+        self.reasons[task.task_id] = found
 
-    def _pair_commit(self, a: str, b: str) -> str | None:
-        """Merge commit of two task commits, or None if they conflict textually."""
-        result = merge_tree(self.repo, a, b)
-        if not result.clean:
-            return None
-        return merge_commit(self.repo, result.tree, [a, b], "mergecoord pair check")
+    # -- landing --
 
-    def _diagnose_failure(self, task_id: str, commit: str, merged: list[Merged]) -> list[Conflict]:
-        """Name the partner responsible for a failing candidate, by testing smaller merges."""
-        solo = self.runner.run(commit)
+    def _land(self, group: list[Facts]) -> None:
+        """Land every task in the group that the tests allow."""
+        placed = self._stack(group)
+        if not placed:
+            return
+        run = self.runner.run(placed[-1][1])
+        if run.passed:
+            self.tip = placed[-1][1]
+            self.landed += placed
+            self._set_branch(self.tip)
+        elif len(placed) == 1:
+            self.reasons[placed[0][0].task_id] = self._diagnose(placed[0][0], run)
+        else:
+            for part in self._split([task for task, _ in placed]):
+                self._land(part)
+
+    def _split(self, group: list[Facts]) -> tuple[list[Facts], list[Facts]]:
+        """Two smaller groups. Separate the pairs that depend on each other if there are any."""
+        if self.policy.suspects:
+            ids = [t.task_id for t in group]
+            apart = set(fewest_to_drop(ids, self.known.suspicions))
+            if apart:
+                return (
+                    [t for t in group if t.task_id not in apart],
+                    [t for t in group if t.task_id in apart],
+                )
+        middle = len(group) // 2
+        return group[:middle], group[middle:]
+
+    def _diagnose(self, task: Facts, failed: TestRun) -> list[Conflict]:
+        """Say why a task that merges cleanly fails the tests on top of the landed ones."""
+        alone = self._merge(self.base_commit, task)
+        solo = self.runner.run(alone or task.commit)
         if not solo.passed:
-            return [
-                Conflict(
-                    "self",
-                    task_id,
-                    None,
-                    solo.failure_lines(),
-                    "the task's own branch fails the tests on top of the base",
-                )
-            ]
-        conflicts: list[Conflict] = []
-        for other in merged:
-            pair = self._pair_commit(other.commit, commit)
-            if pair is None:
-                continue
-            run = self.runner.run(pair)
-            if not run.passed:
-                conflicts.append(
-                    Conflict(
-                        "behavioural",
-                        task_id,
-                        other.task_id,
-                        run.failure_lines(),
-                        "each task passes the tests alone; the merged tree of the two fails them",
-                    )
-                )
-        if not conflicts:
-            conflicts.append(
-                Conflict(
-                    "behavioural",
-                    task_id,
-                    None,
-                    [],
-                    "passes alone and with each merged task, fails only with all of them",
-                )
-            )
-        return conflicts
+            why = "the task's own branch fails the tests on top of the base"
+            return [Conflict("self", task.task_id, None, solo.failure_lines(), why)]
+        if self.policy.suspects:
+            for other, _ in self.landed:
+                if not self.known.suspected(task.task_id, other.task_id):
+                    continue
+                partner = self._merge(self.base_commit, other)
+                pair = self._merge(partner, task) if partner else None
+                run = self.runner.run(pair) if pair else None
+                if run and not run.passed:
+                    return [self._behavioural(task, other, run)]
+        # Passes on the base, fails on all landed tasks: find where in between it turns.
+        passes, fails, evidence = 0, len(self.landed), failed
+        while fails - passes > 1:
+            middle = (passes + fails) // 2
+            commit = self._merge(self.landed[middle - 1][1], task)
+            run = self.runner.run(commit) if commit else failed
+            if run.passed:
+                passes = middle
+            else:
+                fails, evidence = middle, run
+        return [self._behavioural(task, self.landed[fails - 1][0], evidence)]
+
+    @staticmethod
+    def _behavioural(task: Facts, other: Facts, run: TestRun) -> Conflict:
+        why = "each task passes the tests alone; merged together they fail"
+        return Conflict("behavioural", task.task_id, other.task_id, run.failure_lines(), why)
 
     # -- the queue --
 
+    def _blocking(self, a: str, b: str) -> list[Conflict]:
+        """Predicted conflicts between two tasks that are reason enough to hold one."""
+        active = {"textual"}
+        active |= {"structural"} if self.policy.structural else set()
+        active |= {"reference"} if self.policy.reference else set()
+        return [c for c in self.known.between(a, b) if c.kind in active]
+
+    def _held_by_prediction(self, task: Facts) -> list[Conflict]:
+        return [
+            Conflict(c.kind, task.task_id, other.task_id, c.details, c.explanation)
+            for other, _ in self.landed
+            for c in self._blocking(task.task_id, other.task_id)
+        ]
+
+    def _process(self, tasks: list[Facts]) -> None:
+        if self.policy.choose:
+            edges = [pair for pair in self.known.conflicts if self._blocking(*pair)]
+            dropped = set(fewest_to_drop([t.task_id for t in tasks], edges))
+            tasks = [t for t in tasks if t.task_id not in dropped]
+        elif self.policy.batch:
+            kept: list[Facts] = []
+            for task in tasks:
+                if not any(self._blocking(task.task_id, k.task_id) for k in kept):
+                    kept.append(task)
+            tasks = kept
+        if self.policy.batch:
+            self._land(tasks)
+            return
+        for task in tasks:
+            if not self._held_by_prediction(task):
+                self._land([task])
+
     def run(self) -> RunReport:
         started = time.perf_counter()
-        self._set_integration(self.base_commit)
-        integration = self.base_commit
-        merged: list[Merged] = []
-        report = RunReport(
+        runs_before = self.runner.runs
+        self._set_branch(self.base_commit)
+        facts = gather(self.repo, self.base_commit, self.candidates)
+        self.known = compare(self.repo, facts)
+        analysed = time.perf_counter()
+        self._process(facts)
+        # A task held for a partner that never landed gets its turn.
+        while True:
+            done = {t.task_id for t, _ in self.landed} | self.reasons.keys()
+            waiting = [t for t in facts if t.task_id not in done]
+            free = [t for t in waiting if not self._held_by_prediction(t)]
+            if not free:
+                break
+            self._process(free)
+        for task in waiting:
+            self.reasons[task.task_id] = self._held_by_prediction(task)
+        return RunReport(
             repo=str(self.repo),
-            base=self.taskset.base,
+            base=self.base,
             base_commit=self.base_commit,
-            integration_branch=self.taskset.integration_branch,
-            integration_commit=integration,
-            agent=self.agent_name,
-            test_command=self.taskset.test_command,
-            extra={"on_structural": self.on_structural},
+            integration_branch=self.branch,
+            integration_commit=self.tip,
+            test_command=self.runner.command,
+            outcomes=[self._outcome(task) for task in facts],
+            test_runs=self.runner.runs - runs_before,
+            analysis_seconds=analysed - started,
+            seconds=time.perf_counter() - started,
         )
-        for task in self.taskset.tasks:
-            task_started = time.perf_counter()
-            result = self.results[task.id]
-            assignment = self.assignments[task.id]
-            candidate = merge_tree(self.repo, integration, result.commit)
-            textual = self._textual_conflicts(task.id, candidate, result.commit, merged)
-            symbols = changed_symbols(self.repo, self.base_commit, result.commit)
-            outcome = TaskOutcome(
-                task_id=task.id,
-                status="held",
-                commit=result.commit,
-                changed_files=result.changed_files,
-                changed_symbols=sorted(symbols.refs()),
-                expected_files=assignment.expected_files,
-                expected_symbols=assignment.expected_symbols,
-            )
-            # Structural: against every task already merged. A pair that already conflicts
-            # textually says so once; the shared function adds nothing.
-            textual_partners = {c.partner for c in textual}
-            for other in merged:
-                if other.task_id in textual_partners:
-                    continue
-                overlap = structural_overlap(other.symbols, symbols)
-                if overlap:
-                    outcome.conflicts.append(
-                        Conflict(
-                            "structural",
-                            task.id,
-                            other.task_id,
-                            overlap,
-                            "both tasks changed the same function or class",
-                        )
-                    )
-            if textual:
-                outcome.conflicts.extend(textual)
-            else:
-                # Behavioural: the merged tree must pass the tests.
-                merge = merge_commit(
-                    self.repo,
-                    candidate.tree,
-                    [integration, result.commit],
-                    f"Merge task/{task.id} into {self.taskset.integration_branch}",
-                )
-                run = self.runner.run(merge)
-                if not run.passed:
-                    outcome.conflicts.extend(self._diagnose_failure(task.id, result.commit, merged))
-                blocking = {c.kind for c in outcome.conflicts}
-                if self.on_structural == "merge":
-                    blocking.discard("structural")
-                if not blocking:
-                    integration = merge
-                    self._set_integration(integration)
-                    merged.append(Merged(task.id, result.commit, symbols))
-                    outcome.status = "merged"
-                    outcome.integration_commit = integration
-            outcome.seconds = time.perf_counter() - task_started
-            report.outcomes.append(outcome)
-        report.integration_commit = integration
-        report.test_runs = self.runner.runs
-        report.seconds = time.perf_counter() - started
-        return report
+
+    def _outcome(self, task: Facts) -> TaskOutcome:
+        commits = {t.task_id: commit for t, commit in self.landed}
+        merged = task.task_id in commits
+        # A merged task still lists what was found but did not hold it.
+        notes = [
+            Conflict(c.kind, task.task_id, other.task_id, c.details, c.explanation)
+            for other, _ in self.landed
+            for c in self.known.between(task.task_id, other.task_id)
+        ]
+        return TaskOutcome(
+            task_id=task.task_id,
+            status="merged" if merged else "held",
+            commit=task.commit,
+            changed_files=task.change.files,
+            changed_symbols=sorted(task.all_symbols.refs()),
+            expected_files=task.candidate.expected_files,
+            expected_symbols=task.candidate.expected_symbols,
+            conflicts=notes if merged else self.reasons[task.task_id],
+            integration_commit=commits.get(task.task_id),
+        )

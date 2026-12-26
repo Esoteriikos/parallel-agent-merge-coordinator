@@ -9,6 +9,7 @@ from pathlib import Path
 from merge_coordinator import gitutil
 from merge_coordinator.agents import Agent, AgentError, AgentResult
 from merge_coordinator.conflicts import SuiteRunner
+from merge_coordinator.planner import Candidate, Policy
 from merge_coordinator.queue import MergeQueue
 from merge_coordinator.report import RunReport
 from merge_coordinator.splitter import (
@@ -41,48 +42,87 @@ def run_agents(
     return results, errors
 
 
+def _tested_runner(repo: Path, base: str, command: str, timeout: float) -> SuiteRunner:
+    """A runner whose test command is known to pass on the base.
+
+    A suite that is already red cannot tell a good merge from a bad one.
+    """
+    exclude_state_dir(repo)
+    runner = SuiteRunner(repo, worktree_root(repo) / "_integration", command, timeout)
+    baseline = runner.run(gitutil.rev_parse(repo, base))
+    if not baseline.passed:
+        raise ValueError(f"tests fail on {base} already:\n{baseline.output_tail}")
+    return runner
+
+
 def coordinate(
     repo: Path,
     taskset: TaskSet,
     agent: Agent,
     *,
-    on_structural: str = "hold",
+    policy: Policy | None = None,
     jobs: int = 4,
     reset: bool = False,
     keep_worktrees: bool = True,
     test_timeout: float = 600.0,
 ) -> RunReport:
-    """Split, run agents in their worktrees, then merge through the test gate.
-
-    The test command must pass on the base first: a suite that is already red cannot tell
-    a good merge from a bad one, and agent calls cost money.
-    """
+    """Split, run agents in their worktrees, then merge through the test gate."""
     repo = gitutil.toplevel(repo)
     started = time.perf_counter()
-    exclude_state_dir(repo)
-    integration_worktree = worktree_root(repo) / "_integration"
-    runner = SuiteRunner(repo, integration_worktree, taskset.test_command, test_timeout)
-    baseline = runner.run(gitutil.rev_parse(repo, taskset.base))
-    if not baseline.passed:
-        raise ValueError(f"tests fail on {taskset.base} already:\n{baseline.output_tail}")
+    # Before the agents: their calls cost money.
+    runner = _tested_runner(repo, taskset.base, taskset.test_command, test_timeout)
     assignments = assign(repo, taskset, reset=reset)
     agents_started = time.perf_counter()
     results, errors = run_agents(repo, taskset, agent, assignments, jobs)
     agent_seconds = time.perf_counter() - agents_started
-    finished = TaskSet(
-        [t for t in taskset.tasks if t.id not in errors],
-        base=taskset.base,
-        test_command=taskset.test_command,
-        integration_branch=taskset.integration_branch,
-    )
-    queue = MergeQueue(repo, finished, assignments, results, agent.name, on_structural, runner)
-    report = queue.run()
+    by_id = {a.task_id: a for a in assignments}
+    candidates = [
+        Candidate(
+            r.task_id, r.commit, by_id[r.task_id].expected_files, by_id[r.task_id].expected_symbols
+        )
+        for r in results
+    ]
+    branch = taskset.integration_branch
+    report = MergeQueue(repo, taskset.base, branch, candidates, runner, policy).run()
+    report.agent = agent.name
     report.agent_errors = errors
+    report.test_runs = runner.runs
     report.extra["agent_seconds"] = round(agent_seconds, 3)
-    report.extra["assignments"] = [a.to_dict() for a in assignments]
+    report.extra["notes"] = {r.task_id: r.notes for r in results}
     report.seconds = time.perf_counter() - started
     if not keep_worktrees:
         for a in assignments:
             remove_worktree(repo, a.worktree)
-        remove_worktree(repo, integration_worktree)
+        remove_worktree(repo, runner.worktree)
+    return report
+
+
+def merge_branches(
+    repo: Path,
+    branches: list[str],
+    *,
+    base: str = "main",
+    test_command: str = "python -m pytest -q",
+    integration_branch: str = "integration",
+    policy: Policy | None = None,
+    reset: bool = False,
+    keep_worktrees: bool = True,
+    test_timeout: float = 600.0,
+) -> RunReport:
+    """Merge branches that already exist, whoever wrote them, through the same gate."""
+    repo = gitutil.toplevel(repo)
+    started = time.perf_counter()
+    if len(set(branches)) != len(branches):
+        raise ValueError("a branch is listed twice")
+    if integration_branch in (base, *branches):
+        raise ValueError("the integration branch must differ from the base and merged branches")
+    if gitutil.branch_exists(repo, integration_branch) and not reset:
+        raise ValueError(f"branch {integration_branch} already exists; reset to replace it")
+    candidates = [Candidate(b, gitutil.rev_parse(repo, b)) for b in branches]
+    runner = _tested_runner(repo, base, test_command, test_timeout)
+    report = MergeQueue(repo, base, integration_branch, candidates, runner, policy).run()
+    report.test_runs = runner.runs
+    report.seconds = time.perf_counter() - started
+    if not keep_worktrees:
+        remove_worktree(repo, runner.worktree)
     return report

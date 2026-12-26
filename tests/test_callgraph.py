@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from merge_coordinator.callgraph import Effect, _compare, clashes, effect, parse_module
+from merge_coordinator.conflicts import read_change
 from tests.fixture import make_fixture_repo
 
 BASE = {
@@ -126,9 +127,9 @@ def test_effect_reads_packages_and_relative_imports_from_git(tmp_path: Path) -> 
         "broken": {"src/pkg/cli.py": "def (:\n"},
     }
     repo = make_fixture_repo(tmp_path / "repo", branches, files)
-    rename = effect(repo, "main", "task/rename")
+    rename = effect(read_change(repo, "main", "task/rename"))
     found = {}
     for name in ("relative", "package", "broken"):
-        other = effect(repo, "main", f"task/{name}")
+        other = effect(read_change(repo, "main", f"task/{name}"))
         found[name] = [c.ref for c in clashes("a", rename, "b", other) if c.certain]
     assert found == {"relative": ["pkg.core::load"], "package": ["pkg::load"], "broken": []}

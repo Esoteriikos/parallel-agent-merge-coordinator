@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+from itertools import combinations
+from pathlib import Path
+
+import pytest
+
+from merge_coordinator import gitutil
+from merge_coordinator.cli import main
+from merge_coordinator.coordinator import merge_branches
+from merge_coordinator.planner import Policy, fewest_to_drop
+from tests.fixture import TEST_COMMAND, make_fixture_repo
+
+# Ten independent modules, so tasks touch different files unless a test says otherwise.
+FILES = {f"m{i}.py": f"def f{i}():\n    return {i}\n" for i in range(10)}
+FILES["tests/__init__.py"] = ""
+FILES["tests/test_all.py"] = (
+    "import importlib\nimport pathlib\nimport unittest\n\n\nclass All(unittest.TestCase):\n"
+    "    def test_checks(self):\n"
+    "        for path in sorted(pathlib.Path('checks').glob('*.txt')):\n"
+    "            exec(path.read_text())\n"
+)
+
+
+def change(i: int, value: str) -> dict[str, str | None]:
+    return {f"m{i}.py": f"def f{i}():\n    return {value}\n"}
+
+
+def check(name: str, code: str) -> dict[str, str | None]:
+    return {f"checks/{name}.txt": code}
+
+
+def land(tmp_path: Path, branches: dict, policy: Policy | None = None):
+    repo = make_fixture_repo(tmp_path / "repo", branches, FILES)
+    names = [f"task/{b}" for b in branches]
+    report = merge_branches(repo, names, test_command=TEST_COMMAND, policy=policy)
+    status = {o.task_id.removeprefix("task/"): o for o in report.outcomes}
+    return repo, report, status
+
+
+def edges(*pairs: str) -> list[frozenset[str]]:
+    return [frozenset(p) for p in pairs]
+
+
+@pytest.mark.parametrize(
+    ("pairs", "dropped"),
+    [
+        ([], []),
+        (["ab"], ["b"]),  # a tie goes to the earlier task
+        (["ab", "ac", "ad"], ["a"]),  # one task in the way of three
+        (["ab", "bc", "cd"], ["b", "c"]),
+        (["ab", "bc", "ca"], ["b", "c"]),
+    ],
+)
+def test_fewest_to_drop(pairs: list[str], dropped: list[str]) -> None:
+    chosen = fewest_to_drop(list("abcd"), edges(*pairs))
+    left = [i for i in "abcd" if i not in chosen]
+    assert not any(frozenset(p) in edges(*pairs) for p in combinations(left, 2))
+    assert len(chosen) == len(dropped)
+    if len(pairs) != 3:
+        assert chosen == dropped
+
+
+def test_independent_tasks_land_in_one_run(tmp_path: Path) -> None:
+    repo, report, status = land(tmp_path, {f"t{i}": change(i, f"{i} + 0") for i in range(6)})
+    assert all(o.status == "merged" for o in status.values())
+    assert report.test_runs == 2  # the base, then all six together
+    assert gitutil.rev_parse(repo, "integration") == report.integration_commit
+
+
+def test_a_dependent_pair_is_tried_first_when_a_batch_fails(tmp_path: Path) -> None:
+    """t5 calls f0, which t0 changed: the only suspicion among six tasks."""
+    branches: dict = {f"t{i}": change(i, f"{i} + 0") for i in range(5)}
+    branches["t0"] = change(0, "-1")
+    branches["t5"] = {
+        "m9.py": "import m0\n\n\ndef f9():\n    return m0.f0()\n",
+        **check("t5", "import m9; assert m9.f9() == 0"),
+    }
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    _, planned, status = land(tmp_path / "a", branches)
+    held = [o for o in status.values() if o.status == "held"]
+    assert [o.task_id for o in held] == ["task/t5"]
+    [conflict] = held[0].conflicts
+    assert (conflict.kind, conflict.partner) == ("behavioural", "task/t0")
+    assert any("AssertionError" in line for line in conflict.details)
+    _, halves, status = land(tmp_path / "b", branches, Policy(suspects=False))
+    assert [o.task_id for o in status.values() if o.status == "held"] == ["task/t5"]
+    assert status["t5"].conflicts[0].partner == "task/t0"  # found by search instead
+    assert planned.test_runs < halves.test_runs
+
+
+def test_a_conflict_nothing_predicts_is_found_by_splitting(tmp_path: Path) -> None:
+    """The check reads a file, so no name links the two tasks."""
+    branches: dict = {f"t{i}": change(i, f"{i} + 0") for i in range(5)}
+    branches["t2"] = {"data.txt": "changed"}
+    branches["t4"] = check("t4", "import os; assert not os.path.exists('data.txt')")
+    _, _, status = land(tmp_path, branches)
+    assert {k for k, o in status.items() if o.status == "held"} == {"t4"}
+    assert status["t4"].conflicts[0].partner == "task/t2"
+
+
+def test_task_waiting_for_a_partner_that_fails_gets_its_turn(tmp_path: Path) -> None:
+    """a and b edit one line, so b waits for a. a fails its own tests, so b lands."""
+    branches = {"a": {**change(1, "2"), **check("a", "raise ValueError")}, "b": change(1, "3")}
+    _, _, status = land(tmp_path, branches)
+    assert status["a"].conflicts[0].kind == "self"
+    assert status["b"].status == "merged"
+
+
+def test_merge_command_with_branches_from_an_older_base(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = make_fixture_repo(
+        tmp_path / "repo", {"a": change(1, "1 + 0"), "b": change(2, "2 + 0")}, FILES
+    )
+    (repo / "m3.py").write_text("def f3():\n    return 33\n", encoding="utf-8", newline="\n")
+    gitutil.commit_all(repo, "main moves on")
+    argv = ["merge", str(repo), "task/a", "task/b", "--test", TEST_COMMAND, "--remove-worktrees"]
+    assert main(argv) == 0
+    assert "merged 2 of 2 tasks" in capsys.readouterr().out
+    assert "33" in (gitutil.show_file(repo, "integration", "m3.py") or "")
+    assert gitutil.show_file(repo, "integration", "m1.py") == change(1, "1 + 0")["m1.py"]
+    assert main(argv) == 2  # integration exists now
+    assert "already exists" in capsys.readouterr().err
+    assert main([*argv, "--reset"]) == 0
