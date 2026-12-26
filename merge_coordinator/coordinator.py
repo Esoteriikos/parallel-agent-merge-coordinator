@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import time
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
+from typing import Concatenate
 
 from merge_coordinator import gitutil
 from merge_coordinator.agents import Agent, AgentError, AgentResult
@@ -37,24 +42,62 @@ def run_agents(
         for task_id, future in futures.items():
             try:
                 results.append(future.result())
-            except (AgentError, gitutil.GitError, OSError) as exc:
+            except (AgentError, gitutil.GitError) as exc:
                 errors[task_id] = str(exc)
+            except Exception as exc:  # one broken agent must not lose the work of the others
+                errors[task_id] = f"{type(exc).__name__}: {exc}"
     return results, errors
 
 
-def _tested_runner(repo: Path, base: str, command: str, timeout: float) -> SuiteRunner:
+@contextmanager
+def only_one(repo: Path) -> Iterator[None]:
+    """Hold the repository for this run. The system drops the lock if the process dies."""
+    exclude_state_dir(repo)
+    path = repo / ".mergecoord" / "lock"
+    path.parent.mkdir(exist_ok=True)
+    with path.open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ValueError(f"another run is using {repo}") from None
+        yield
+
+
+def _locked[**P](function: Callable[Concatenate[Path, P], RunReport]):
+    """Run a function that takes a repository while holding the lock on it."""
+
+    @wraps(function)
+    def wrapper(repo: Path, *args: P.args, **kwargs: P.kwargs) -> RunReport:
+        repo = gitutil.toplevel(repo)
+        with only_one(repo):
+            return function(repo, *args, **kwargs)
+
+    return wrapper
+
+
+def _tested_runner(repo: Path, base: str, command: str, timeout: float, reruns: int) -> SuiteRunner:
     """A runner whose test command is known to pass on the base.
 
     A suite that is already red cannot tell a good merge from a bad one.
     """
-    exclude_state_dir(repo)
-    runner = SuiteRunner(repo, worktree_root(repo) / "_integration", command, timeout)
+    worktree = worktree_root(repo) / "_integration"
+    remove_worktree(repo, worktree)  # a run that was killed may have left it half written
+    runner = SuiteRunner(repo, worktree, command, timeout, reruns)
     baseline = runner.run(gitutil.rev_parse(repo, base))
-    if not baseline.passed:
+    if not baseline.passed and not runner.confirm(baseline).passed:
         raise ValueError(f"tests fail on {base} already:\n{baseline.output_tail}")
     return runner
 
 
+@_locked
 def coordinate(
     repo: Path,
     taskset: TaskSet,
@@ -65,12 +108,12 @@ def coordinate(
     reset: bool = False,
     keep_worktrees: bool = True,
     test_timeout: float = 600.0,
+    reruns: int = 2,
 ) -> RunReport:
     """Split, run agents in their worktrees, then merge through the test gate."""
-    repo = gitutil.toplevel(repo)
     started = time.perf_counter()
     # Before the agents: their calls cost money.
-    runner = _tested_runner(repo, taskset.base, taskset.test_command, test_timeout)
+    runner = _tested_runner(repo, taskset.base, taskset.test_command, test_timeout, reruns)
     assignments = assign(repo, taskset, reset=reset)
     agents_started = time.perf_counter()
     results, errors = run_agents(repo, taskset, agent, assignments, jobs)
@@ -97,6 +140,7 @@ def coordinate(
     return report
 
 
+@_locked
 def merge_branches(
     repo: Path,
     branches: list[str],
@@ -108,9 +152,9 @@ def merge_branches(
     reset: bool = False,
     keep_worktrees: bool = True,
     test_timeout: float = 600.0,
+    reruns: int = 2,
 ) -> RunReport:
     """Merge branches that already exist, whoever wrote them, through the same gate."""
-    repo = gitutil.toplevel(repo)
     started = time.perf_counter()
     if len(set(branches)) != len(branches):
         raise ValueError("a branch is listed twice")
@@ -119,7 +163,7 @@ def merge_branches(
     if gitutil.branch_exists(repo, integration_branch) and not reset:
         raise ValueError(f"branch {integration_branch} already exists; reset to replace it")
     candidates = [Candidate(b, gitutil.rev_parse(repo, b)) for b in branches]
-    runner = _tested_runner(repo, base, test_command, test_timeout)
+    runner = _tested_runner(repo, base, test_command, test_timeout, reruns)
     report = MergeQueue(repo, base, integration_branch, candidates, runner, policy).run()
     report.test_runs = runner.runs
     report.seconds = time.perf_counter() - started

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -15,6 +17,8 @@ from merge_coordinator import gitutil
 from merge_coordinator.conflicts import run_shell
 from merge_coordinator.splitter import Assignment
 from merge_coordinator.tasks import Task
+
+BUSY = frozenset({429, 502, 503, 529})
 
 
 class AgentError(RuntimeError):
@@ -234,18 +238,40 @@ class OpenAICompatibleAgent:
                 "Authorization": f"Bearer {self.api_key}",
             },
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-            raise AgentError(f"{self.base_url} returned {exc.code}: {detail}") from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise AgentError(f"could not reach {self.base_url}: {exc}") from exc
+        deadline = time.monotonic() + self.timeout
+        wait = 1.0
+        while True:
+            try:
+                payload = json.loads(self._exchange(request, deadline))
+                break
+            except urllib.error.HTTPError as exc:
+                detail = exc.read(500).decode("utf-8", errors="replace")
+                # Many agents at once is what makes a server say "later".
+                if exc.code in BUSY and time.monotonic() + wait < deadline:
+                    time.sleep(wait)
+                    wait *= 2
+                    continue
+                raise AgentError(f"{self.base_url} returned {exc.code}: {detail}") from exc
+            except (OSError, http.client.HTTPException) as exc:
+                raise AgentError(f"no answer from {self.base_url}: {exc!r}") from exc
+            except ValueError as exc:
+                raise AgentError(f"{self.base_url} did not send JSON: {exc}") from exc
         try:
             return payload["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise AgentError(f"unexpected response shape: {json.dumps(payload)[:300]}") from exc
+
+    @staticmethod
+    def _exchange(request: urllib.request.Request, deadline: float) -> bytes:
+        """The response body. A socket timeout alone never ends a server that trickles bytes."""
+        chunks = []
+        remaining = max(0.1, deadline - time.monotonic())
+        with urllib.request.urlopen(request, timeout=remaining) as response:
+            while chunk := response.read1(65536):
+                chunks.append(chunk)
+                if time.monotonic() > deadline:
+                    raise TimeoutError("the response did not finish in time")
+        return b"".join(chunks)
 
     def run(self, task: Task, assignment: Assignment, repo: Path) -> AgentResult:
         messages = self.build_messages(task, assignment)
