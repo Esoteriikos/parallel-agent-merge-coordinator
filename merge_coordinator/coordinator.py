@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Callable, Iterator
@@ -15,8 +16,8 @@ from typing import Concatenate
 from merge_coordinator import gitutil
 from merge_coordinator.agents import Agent, AgentError, AgentResult
 from merge_coordinator.conflicts import SuiteRunner
-from merge_coordinator.events import EventLog, record
-from merge_coordinator.planner import Candidate, Policy
+from merge_coordinator.events import EventLog, record, runs_dir
+from merge_coordinator.planner import Candidate, Policy, compare, gather
 from merge_coordinator.queue import MergeQueue
 from merge_coordinator.report import RunReport
 from merge_coordinator.splitter import (
@@ -245,3 +246,75 @@ def merge_branches(
     if not keep_worktrees:
         remove_worktree(repo, runner.worktree)
     return report
+
+
+def find_run(repo: Path, name: str) -> tuple[dict, dict]:
+    """The latest run that had a task, by id or branch: its first event, and the task."""
+    for path in sorted(runs_dir(repo).glob("*.jsonl"), reverse=True):
+        with path.open(encoding="utf-8") as handle:
+            line = handle.readline()
+        started = json.loads(line) if line.endswith("\n") else {}
+        if started.get("command") not in ("run", "merge"):
+            continue
+        for task in started["tasks"]:
+            if name in (task["id"], task["branch"]):
+                return started, task
+    raise ValueError(f"no recorded run in {repo} has a task {name}")
+
+
+def _refuse_unsaved(repo: Path, task: dict) -> Path:
+    """The task's worktree. Raises if it has changes that were never committed."""
+    worktree = worktree_root(repo) / task["id"]
+    if worktree.is_dir() and gitutil.git(worktree, "status", "--porcelain").strip():
+        raise ValueError(f"{worktree} has uncommitted changes; commit or discard them first")
+    return worktree
+
+
+@_recorded("land")
+def _land(repo: Path, events: EventLog, started: dict, task: dict, reruns: int) -> RunReport:
+    branch, command = started["integration_branch"], started["test_command"]
+    commit = gitutil.rev_parse(repo, task["branch"])
+    events.emit(
+        "run_started",
+        **_setting(repo, "land", branch, branch, Policy(), ""),
+        test_command=command,
+        tasks=[task],
+    )
+    # The tests may not cover a call that is known to break.
+    sides = [Candidate(branch, gitutil.rev_parse(repo, branch)), Candidate(task["id"], commit)]
+    known = compare(repo, gather(repo, started["base_commit"], sides))
+    broken = [c for c in known.between(branch, task["id"]) if c.kind == "reference"]
+    if broken:
+        raise ValueError(
+            f"{task['branch']} still needs a change before it can land: "
+            f"{'; '.join(broken[0].details)}. Edit it, commit, and try again."
+        )
+    runner = _tested_runner(repo, events, branch, command, 600.0, reruns)
+    return MergeQueue(repo, branch, branch, [Candidate(task["id"], commit)], runner).run()
+
+
+def land_task(repo: Path, name: str, *, reruns: int = 2) -> RunReport:
+    """Land a held task on the integration branch if the tests pass there.
+
+    For a task a person has looked at: one that only shares a function with a landed task,
+    or one that was repaired on its branch.
+    """
+    repo = gitutil.toplevel(repo)
+    started, task = find_run(repo, name)
+    _refuse_unsaved(repo, task)
+    return _land(repo, started, task, reruns)
+
+
+def drop_task(repo: Path, name: str) -> str:
+    """Delete a task's worktree and branch. Returns the command that brings the branch back."""
+    repo = gitutil.toplevel(repo)
+    started, task = find_run(repo, name)
+    branch = task["branch"]
+    if branch in (started["base"], started["integration_branch"]):
+        raise ValueError(f"{branch} is not a task branch")
+    worktree = _refuse_unsaved(repo, task)
+    commit = gitutil.rev_parse(repo, branch)
+    with only_one(repo):
+        remove_worktree(repo, worktree)
+        gitutil.git(repo, "branch", "-q", "-D", branch)
+    return f'git -C "{repo}" branch {branch} {commit}'
