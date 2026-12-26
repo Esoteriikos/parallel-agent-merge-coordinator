@@ -27,6 +27,12 @@ def build_parser() -> argparse.ArgumentParser:
     shared.add_argument("repo", type=Path, help="path inside the target git repository")
     shared.add_argument("--test-timeout", type=float, default=600, help="seconds per test run")
     shared.add_argument(
+        "--reruns",
+        type=int,
+        default=2,
+        help="times to repeat a failing test run before holding a task for it (default 2)",
+    )
+    shared.add_argument(
         "--on-structural",
         choices=["hold", "merge"],
         default="hold",
@@ -46,6 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--base-url", help="OpenAI-compatible endpoint; default $OPENAI_BASE_URL")
     run.add_argument("--model", help="model name; default $OPENAI_MODEL")
+    run.add_argument(
+        "--agent-timeout", type=float, default=300, help="seconds per model request (default 300)"
+    )
     run.add_argument(
         "--attempts",
         type=int,
@@ -78,6 +87,7 @@ def _execute(args: argparse.Namespace) -> RunReport:
         "reset": args.reset,
         "keep_worktrees": not args.remove_worktrees,
         "test_timeout": args.test_timeout,
+        "reruns": args.reruns,
     }
     if args.command == "merge":
         return merge_branches(
@@ -93,6 +103,7 @@ def _execute(args: argparse.Namespace) -> RunReport:
         args.base_url,
         args.model,
         attempts=args.attempts,
+        timeout=args.agent_timeout,
         test_command=tasks.test_command,
         test_timeout=args.test_timeout,
     )

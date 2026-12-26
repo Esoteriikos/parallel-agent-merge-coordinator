@@ -71,6 +71,7 @@ class RunReport:
     agent: str = "none, branches already exist"
     outcomes: list[TaskOutcome] = field(default_factory=list)
     test_runs: int = 0
+    flaky: list[list[str]] = field(default_factory=list)  # failures that passed when rerun
     analysis_seconds: float = 0.0
     seconds: float = 0.0
     agent_errors: dict[str, str] = field(default_factory=dict)
@@ -96,6 +97,7 @@ class RunReport:
             "outcomes": [o.to_dict() for o in self.outcomes],
             "agent_errors": self.agent_errors,
             "test_runs": self.test_runs,
+            "flaky": self.flaky,
             "analysis_seconds": round(self.analysis_seconds, 3),
             "seconds": round(self.seconds, 3),
             **self.extra,
@@ -126,6 +128,8 @@ class RunReport:
                     lines.append(f"          - {d}")
         for task_id, error in self.agent_errors.items():
             lines.append(f"FAILED  {task_id:<22} {error}")
+        for lines_seen in self.flaky:
+            lines.append(f"flaky   failed, then passed when run again: {lines_seen[-1]}")
         total = len(self.outcomes) + len(self.agent_errors)
         lines.append("")
         lines.append(

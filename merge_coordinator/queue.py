@@ -100,7 +100,11 @@ class MergeQueue:
             self._advance(placed)
             return
         if len(placed) == 1:
-            self.reasons[placed[0][0].task_id] = self._diagnose(placed[0][0], run)
+            run = self.runner.confirm(run)
+            if run.passed:
+                self._advance(placed)
+            else:
+                self.reasons[placed[0][0].task_id] = self._diagnose(placed[0][0], run)
             return
         tasks = [task for task, _ in placed]
         apart = self._set_apart(tasks, run)
@@ -141,6 +145,10 @@ class MergeQueue:
                 passes = middle
             else:
                 fails, evidence = middle, run
+        if self.runner.confirm(evidence).passed:  # flaky, so the search was misled
+            self._advance(placed[:fails])
+            self._land([task for task, _ in placed[fails:]])
+            return
         if passes:
             self._advance(placed[:passes])
         culprit = placed[passes][0]
@@ -154,6 +162,8 @@ class MergeQueue:
             return [Conflict("behavioural", task.task_id, None, failed.failure_lines(), why)]
         alone = self._merge(self.base_commit, task)
         solo = self.runner.run(alone or task.commit)
+        if not solo.passed:
+            solo = self.runner.confirm(solo)
         if not solo.passed:
             why = "the task's own branch fails the tests on top of the base"
             return [Conflict("self", task.task_id, None, solo.failure_lines(), why)]
@@ -244,6 +254,7 @@ class MergeQueue:
             test_command=self.runner.command,
             outcomes=[self._outcome(task) for task in facts],
             test_runs=self.runner.runs - runs_before,
+            flaky=[run.failure_lines() for run in self.runner.flaky],
             analysis_seconds=analysed - started,
             seconds=time.perf_counter() - started,
         )

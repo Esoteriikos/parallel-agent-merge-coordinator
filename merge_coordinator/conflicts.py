@@ -265,13 +265,18 @@ def run_shell(command: str, cwd: Path, timeout: float) -> tuple[int, str]:
 class SuiteRunner:
     """Checks commits out into one dedicated worktree and runs the test command there."""
 
-    def __init__(self, repo: Path, worktree: Path, command: str, timeout: float = 600.0) -> None:
+    def __init__(
+        self, repo: Path, worktree: Path, command: str, timeout: float = 600.0, reruns: int = 2
+    ) -> None:
         self.repo = repo
         self.worktree = worktree
         self.command = command
         self.timeout = timeout
+        self.reruns = reruns
         self.cache: dict[str, TestRun] = {}
         self.runs = 0
+        self.settled: set[str] = set()  # trees known to fail every time
+        self.flaky: list[TestRun] = []  # failures that passed when run again
 
     def ensure_worktree(self, commit: str) -> None:
         if not (self.worktree / ".git").exists():
@@ -284,14 +289,32 @@ class SuiteRunner:
 
     def run(self, commit: str) -> TestRun:
         tree = gitutil.git(self.repo, "rev-parse", f"{commit}^{{tree}}").strip()
-        if tree in self.cache:
-            return self.cache[tree]
+        if tree not in self.cache:
+            self.cache[tree] = self._execute(commit)
+        return self.cache[tree]
+
+    def confirm(self, failed: TestRun) -> TestRun:
+        """Run a failing commit again before anyone is blamed for it.
+
+        One pass is enough to call the failure flaky: the code did not change in between.
+        """
+        tree = gitutil.git(self.repo, "rev-parse", f"{failed.commit}^{{tree}}").strip()
+        if tree in self.settled:
+            return failed
+        for _ in range(self.reruns):
+            again = self._execute(failed.commit)
+            if again.passed:
+                self.flaky.append(failed)
+                self.cache[tree] = again
+                return again
+        self.settled.add(tree)
+        return failed
+
+    def _execute(self, commit: str) -> TestRun:
         self.ensure_worktree(commit)
         start = time.perf_counter()
         rc, output = run_shell(self.command, self.worktree, self.timeout)
         seconds = time.perf_counter() - start
         tail = "\n".join(output.strip().splitlines()[-25:])
-        result = TestRun(commit, rc == 0, rc, seconds, tail)
-        self.cache[tree] = result
         self.runs += 1
-        return result
+        return TestRun(commit, rc == 0, rc, seconds, tail)
