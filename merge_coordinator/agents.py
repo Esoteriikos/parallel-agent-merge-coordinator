@@ -42,11 +42,18 @@ class Agent(Protocol):
     def run(self, task: Task, assignment: Assignment, repo: Path) -> AgentResult: ...
 
 
-def _write_edits(worktree: Path, edits: dict[str, str | None]) -> None:
+def write_edits(worktree: Path, edits: dict[str, str | None]) -> None:
+    """Write full file contents (None deletes) below ``worktree``, or raise before writing any."""
+    root = worktree.resolve()
+    targets: dict[Path, str | None] = {}
     for rel, content in edits.items():
-        target = (worktree / rel).resolve()
-        if worktree.resolve() not in target.parents and target != worktree.resolve():
+        target = (root / rel).resolve()
+        if root not in target.parents:
             raise AgentError(f"edit escapes the worktree: {rel}")
+        if target.relative_to(root).parts[0].lower() == ".git":
+            raise AgentError(f"edit touches git metadata: {rel}")
+        targets[target] = content
+    for target, content in targets.items():
         if content is None:
             if target.exists():
                 target.unlink()
@@ -55,26 +62,11 @@ def _write_edits(worktree: Path, edits: dict[str, str | None]) -> None:
         target.write_text(content, encoding="utf-8", newline="\n")
 
 
-def _finish(task: Task, assignment: Assignment, repo: Path, notes: str) -> AgentResult:
+def commit_result(task: Task, assignment: Assignment, repo: Path, notes: str) -> AgentResult:
     base = gitutil.rev_parse(assignment.worktree, "HEAD")
     commit = gitutil.commit_all(assignment.worktree, f"{task.id}: {task.description}"[:200])
     changed = gitutil.changed_files(repo, base, commit)
     return AgentResult(task.id, commit, changed, notes)
-
-
-class ScriptedAgent:
-    """Applies the edits and patch prepared in the task itself. Deterministic, for tests."""
-
-    name = "scripted"
-
-    def run(self, task: Task, assignment: Assignment, repo: Path) -> AgentResult:
-        _write_edits(assignment.worktree, task.edits)
-        if task.patch:
-            patch_path = Path(task.patch)
-            if not patch_path.is_absolute():
-                patch_path = repo / patch_path
-            gitutil.git(assignment.worktree, "apply", "--index", str(patch_path))
-        return _finish(task, assignment, repo, "scripted")
 
 
 SYSTEM_PROMPT = """You are a coding agent working in a git checkout. You will get a task and the
@@ -193,19 +185,18 @@ class OpenAICompatibleAgent:
     def run(self, task: Task, assignment: Assignment, repo: Path) -> AgentResult:
         reply = self.complete(self.build_messages(task, assignment, repo))
         edits, notes = self.parse_edits(reply)
-        _write_edits(assignment.worktree, edits)
-        return _finish(task, assignment, repo, notes or f"{self.name}:{self.model}")
+        if not edits:
+            raise AgentError(f"{self.model} returned no edits: {notes or reply[:200]}")
+        write_edits(assignment.worktree, edits)
+        return commit_result(task, assignment, repo, notes or f"{self.name}:{self.model}")
 
 
-def make_agent(name: str, **options: str) -> Agent:
-    if name == "scripted":
-        return ScriptedAgent()
-    if name == "openai":
-        base_url = options.get("base_url") or os.environ.get(
-            "OPENAI_BASE_URL", "https://api.openai.com/v1"
-        )
-        model = options.get("model") or os.environ.get("OPENAI_MODEL")
-        if not model:
-            raise AgentError("the openai agent needs --model or OPENAI_MODEL")
-        return OpenAICompatibleAgent(base_url, model, api_key=options.get("api_key"))
-    raise AgentError(f"unknown agent {name!r}; choose scripted or openai")
+def make_agent(
+    base_url: str | None = None, model: str | None = None, api_key: str | None = None
+) -> OpenAICompatibleAgent:
+    """Build the agent from arguments, falling back to the OPENAI_* environment variables."""
+    base_url = base_url or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1"
+    model = model or os.environ.get("OPENAI_MODEL")
+    if not model:
+        raise AgentError("no model given: pass --model or set OPENAI_MODEL")
+    return OpenAICompatibleAgent(base_url, model, api_key=api_key)
