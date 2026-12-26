@@ -8,10 +8,12 @@ import signal
 import subprocess
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from merge_coordinator import gitutil
+from merge_coordinator.events import EventLog
 from merge_coordinator.scan import is_python, owners_of_range, scan_source
 
 ERROR_LINE = re.compile(r"^(E\s+)?[\w.]*(Error|Exception|Failure)\b|^(FAILED|ERROR|FAIL)\b.*::?")
@@ -152,6 +154,26 @@ def read_change(repo: Path, base: str, ref: str) -> Change:
     )
 
 
+MOST_PER_FILE = 20_000  # characters of a diff kept for showing
+MOST_PER_TASK = 200_000
+
+
+def shown_diff(repo: Path, base: str, ref: str) -> list[dict]:
+    """The diff of a task for people to read: one entry per file, very long ones cut."""
+    options = ["-U3", "--no-color", "--no-ext-diff", "--no-renames"]
+    text = gitutil.git(repo, "diff", *options, "--src-prefix=a/", "--dst-prefix=b/", base, ref)
+    names = gitutil.git(repo, "diff", "--name-only", "--no-renames", base, ref).splitlines()
+    parts = re.split(r"^diff --git .*\n", text, flags=re.MULTILINE)[1:]
+    shown, left = [], MOST_PER_TASK
+    for path, part in zip(names, parts, strict=False):
+        start = part.find("@@")
+        body = part[start:] if start != -1 else part
+        kept = body[: min(MOST_PER_FILE, left)]
+        left -= len(kept)
+        shown.append({"path": path, "diff": kept, "cut": len(kept) < len(body)})
+    return shown
+
+
 def changed_symbols(change: Change) -> ChangedSymbols:
     """Which functions and classes a task changed, looking at old and new line numbers."""
     hunks = change.hunks
@@ -276,6 +298,8 @@ class SuiteRunner:
         self.cache: dict[str, TestRun] = {}
         self.runs = 0
         self.settled: set[str] = set()  # trees known to fail every time
+        self.events = EventLog()
+        self.about: dict[str, dict] = {}  # commit -> why it is tested, and which tasks are in it
         self.flaky: list[TestRun] = []  # failures that passed when run again
 
     def ensure_worktree(self, commit: str) -> None:
@@ -287,7 +311,9 @@ class SuiteRunner:
             gitutil.git(self.worktree, "checkout", "-q", "--detach", commit)
             gitutil.git(self.worktree, "clean", "-qfdx")
 
-    def run(self, commit: str) -> TestRun:
+    def run(self, commit: str, purpose: str = "", tasks: Sequence[str] = ()) -> TestRun:
+        """The result for a commit. The same tree is never tested twice."""
+        self.about.setdefault(commit, {"purpose": purpose, "tasks": list(tasks)})
         tree = gitutil.git(self.repo, "rev-parse", f"{commit}^{{tree}}").strip()
         if tree not in self.cache:
             self.cache[tree] = self._execute(commit)
@@ -302,7 +328,7 @@ class SuiteRunner:
         if tree in self.settled:
             return failed
         for _ in range(self.reruns):
-            again = self._execute(failed.commit)
+            again = self._execute(failed.commit, again=True)
             if again.passed:
                 self.flaky.append(failed)
                 self.cache[tree] = again
@@ -310,11 +336,23 @@ class SuiteRunner:
         self.settled.add(tree)
         return failed
 
-    def _execute(self, commit: str) -> TestRun:
+    def _execute(self, commit: str, again: bool = False) -> TestRun:
+        number = self.runs + 1
+        about = self.about.get(commit, {})
+        self.events.emit("test_started", n=number, commit=commit, again=again, **about)
         self.ensure_worktree(commit)
         start = time.perf_counter()
         rc, output = run_shell(self.command, self.worktree, self.timeout)
         seconds = time.perf_counter() - start
         tail = "\n".join(output.strip().splitlines()[-25:])
         self.runs += 1
-        return TestRun(commit, rc == 0, rc, seconds, tail)
+        result = TestRun(commit, rc == 0, rc, seconds, tail)
+        self.events.emit(
+            "test_finished",
+            n=number,
+            passed=result.passed,
+            seconds=round(seconds, 3),
+            failures=[] if result.passed else result.failure_lines(),
+            output="" if result.passed else tail,
+        )
+        return result

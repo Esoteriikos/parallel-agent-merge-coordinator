@@ -9,6 +9,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -220,6 +221,8 @@ class OpenAICompatibleAgent:
         self.attempts = max(1, attempts)
         self.test_command = test_command
         self.test_timeout = test_timeout
+        # Called with (task id, try, problem) each time a try has to be repeated.
+        self.on_problem: Callable[[str, int, str], None] = lambda task, attempt, problem: None
 
     def build_messages(self, task: Task, assignment: Assignment) -> list[dict]:
         tree = gitutil.ls_files(assignment.worktree, "HEAD")
@@ -303,6 +306,7 @@ class OpenAICompatibleAgent:
                 applied, problem = False, str(exc)
             if not problem or attempt == self.attempts:
                 break
+            self.on_problem(task.id, attempt, problem)
             gitutil.git(worktree, "reset", "-q", "--hard")
             gitutil.git(worktree, "clean", "-qfd")
             advice = f"{problem}\n\nThe files are back to how they were. Send all edits again."

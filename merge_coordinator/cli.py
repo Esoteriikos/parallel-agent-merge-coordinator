@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="hold a task that changed a function another merged task changed (default), "
         "or report it and merge if the tests pass",
     )
+    shared.add_argument("--note", default="", help="a line about this run, shown on the board")
     shared.add_argument("--json", type=Path, help="also write the full report as JSON here")
     shared.add_argument(
         "--remove-worktrees", action="store_true", help="delete worktrees after the run"
@@ -88,6 +89,7 @@ def _execute(args: argparse.Namespace) -> RunReport:
         "keep_worktrees": not args.remove_worktrees,
         "test_timeout": args.test_timeout,
         "reruns": args.reruns,
+        "note": args.note,
     }
     if args.command == "merge":
         return merge_branches(
