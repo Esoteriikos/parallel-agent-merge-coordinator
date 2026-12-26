@@ -15,16 +15,13 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 class Task:
     """One unit of work for one agent.
 
-    ``edits`` (path -> full content, None to delete) and ``patch`` (path to a unified
-    diff) are consumed by the scripted agent. ``files`` are hints from the author about
-    which files the task is expected to touch; the splitter adds its own guesses.
+    ``files`` are hints from the author about which files the task is expected to touch;
+    the splitter adds its own guesses.
     """
 
     id: str
     description: str
     files: list[str] = field(default_factory=list)
-    edits: dict[str, str | None] = field(default_factory=dict)
-    patch: str | None = None
 
     def __post_init__(self) -> None:
         if not SAFE_ID.match(self.id):
@@ -56,8 +53,6 @@ class TaskSet:
                 id=str(t["id"]),
                 description=str(t.get("description", "")),
                 files=list(t.get("files", [])),
-                edits=dict(t.get("edits", {})),
-                patch=t.get("patch"),
             )
             for t in data["tasks"]
         ]

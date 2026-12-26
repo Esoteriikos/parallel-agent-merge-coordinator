@@ -37,11 +37,12 @@ one fails, names the pair of tasks that cannot coexist and why.
 
 ## Done means
 
-- Level 1: one command builds a fixture repo with planted conflicts of all
-  three kinds, runs scripted agents in worktrees, checks each pair, merges
+- Level 1: one command takes a repository and a task list, runs a model agent
+  per task in its own worktree, checks for all three kinds of conflict, merges
   the compatible tasks into an integration branch, and prints a report that
-  names each conflicting pair and its kind. Tests assert every planted
-  conflict is caught. CI runs ruff and pytest.
+  names each conflicting pair and its kind. Tests use a fixture repository
+  with planted conflicts and assert every one is caught. CI runs ruff and
+  pytest.
 - Level 2: on the fixture repo, count how many planted conflicts textual
   merge alone (the baseline) misses versus this coordinator, and the time
   each costs. Numbers in `results/` with the command that made them.
@@ -62,11 +63,11 @@ one fails, names the pair of tasks that cannot coexist and why.
   description that match repository files; expected symbols from identifier
   tokens that match a static scan of top-level functions, classes and
   methods. The report compares expected with actually changed.
-- **Agents** (`agents.py`): a `scripted` agent writes prepared file contents
-  or applies a prepared patch, for tests and the demo. An OpenAI-compatible
-  agent posts the task and the expected files to `/chat/completions` on a
-  configurable base URL and model, expects a JSON object of full-file
-  contents back, writes them, and commits. Both commit on the task branch.
+- **Agents** (`agents.py`): an agent posts the task and the expected files to
+  `/chat/completions` on a configurable base URL and model, expects a JSON
+  object of full-file contents back, writes them, and commits on the task
+  branch. Edits outside the worktree or inside `.git` are refused before
+  anything is written.
 - **Conflict checks** (`conflicts.py`), pairwise over tasks:
   - textual: `git merge-tree --write-tree` of the two branches, no checkout;
   - structural: map each task's changed line ranges (`git diff -U0` against
@@ -85,6 +86,10 @@ one fails, names the pair of tasks that cannot coexist and why.
 - 2026-12-25: full-file contents instead of diffs as the agent output
   format. Models produce broken hunks often; full files always apply, and
   git computes the diff afterwards anyway.
+- 2026-12-26: the only agent in the package is the OpenAI-compatible one. The
+  agent that writes edits prepared in advance is test data and lives in
+  `tests/prepared.py`.
+- 2026-12-26: a reply with no edits is an error, not an empty merge.
 - 2026-12-25: behavioural check runs the whole test suite per candidate.
   Simple and correct; selecting tests by changed symbol is level 3 work.
 - 2026-12-25: structural check uses `ast` and Python only. A repository in
