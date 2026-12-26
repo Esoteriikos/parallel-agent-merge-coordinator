@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from merge_coordinator.conflicts import Change, ChangedSymbols
+from merge_coordinator.conflicts import Change
 from merge_coordinator.scan import is_python
 
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -368,7 +368,8 @@ class Effect:
     changed: set[str] = field(default_factory=set)
     new_uses: set[Use] = field(default_factory=set)  # not there before
     touched_uses: set[Use] = field(default_factory=set)  # anywhere in code the task changed
-    altered: dict[str, set[str]] = field(default_factory=dict)  # path -> names that now differ
+    # path -> names that now differ, with their new body, or None if they are gone
+    altered: dict[str, dict[str, str | None]] = field(default_factory=dict)
 
 
 def effect(change: Change) -> Effect:
@@ -380,29 +381,24 @@ def effect(change: Change) -> Effect:
         if old is None or new is None:
             continue
         _compare(result, old, new)
-        names = {
-            n for n in old.bodies.keys() | new.bodies if old.bodies.get(n) != new.bodies.get(n)
+        result.altered[path] = {
+            name: new.bodies.get(name)
+            for name in old.bodies.keys() | new.bodies
+            if old.bodies.get(name) != new.bodies.get(name)
         }
-        result.altered[path] = names
     return result
 
 
-def without_cosmetic(symbols: ChangedSymbols, result: Effect) -> ChangedSymbols:
-    """Drop functions where only comments, docstrings or formatting changed.
+def changed_by_both(a: Effect, b: Effect, path: str) -> list[str] | None:
+    """Names in a file that two tasks changed in different ways. None if it was not analysed.
 
-    Two tasks may both touch such a function: at most one of them changes what it does.
+    Comments, docstrings and formatting do not count, and neither does the same edit made
+    twice. A new method is its own name: it does not touch the rest of its class.
     """
-
-    def related(a: str, b: str) -> bool:
-        return a == b or a.startswith(b + ".") or b.startswith(a + ".")
-
-    kept = {
-        path: {n for n in names if any(related(n, m) for m in result.altered[path])}
-        if path in result.altered
-        else names
-        for path, names in symbols.by_file.items()
-    }
-    return ChangedSymbols({p: n for p, n in kept.items() if n}, symbols.non_python_files)
+    if path not in a.altered or path not in b.altered:
+        return None
+    one, other = a.altered[path], b.altered[path]
+    return sorted(n for n in one.keys() & other if one[n] != other[n] and n != "__all__")
 
 
 def _compare(result: Effect, old: Module, new: Module) -> None:

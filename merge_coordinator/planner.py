@@ -9,7 +9,7 @@ from itertools import combinations
 from pathlib import Path
 
 from merge_coordinator import gitutil
-from merge_coordinator.callgraph import Effect, clashes, effect, without_cosmetic
+from merge_coordinator.callgraph import Effect, changed_by_both, clashes, effect
 from merge_coordinator.conflicts import (
     Change,
     ChangedSymbols,
@@ -59,8 +59,7 @@ class Candidate:
 class Facts:
     candidate: Candidate
     change: Change
-    all_symbols: ChangedSymbols
-    symbols: ChangedSymbols  # without cosmetic changes
+    symbols: ChangedSymbols  # by line, cosmetic changes included
     effect: Effect
 
     @property
@@ -79,9 +78,7 @@ def gather(repo: Path, base: str, candidates: list[Candidate], jobs: int = 4) ->
         # A branch cut from an older commit must not count what the base gained since.
         fork = gitutil.merge_base(repo, base, candidate.commit)
         change = read_change(repo, fork, candidate.commit)
-        result = effect(change)
-        symbols = changed_symbols(change)
-        return Facts(candidate, change, symbols, without_cosmetic(symbols, result), result)
+        return Facts(candidate, change, changed_symbols(change), effect(change))
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         return list(pool.map(one, candidates))
@@ -101,6 +98,19 @@ class Comparison:
         return frozenset((a, b)) in self.suspicions
 
 
+def same_code(a: Facts, b: Facts) -> list[str]:
+    """``path::name`` of everything both tasks changed in different ways."""
+    shared: list[str] = []
+    for path in sorted(a.change.hunks.keys() & b.change.hunks.keys()):
+        names = changed_by_both(a.effect, b.effect, path)
+        if names is None:  # one side does not parse: fall back to the lines
+            sides = [ChangedSymbols({path: f.symbols.by_file.get(path, set())}) for f in (a, b)]
+            shared += structural_overlap(*sides)
+        else:
+            shared += [f"{path}::{name}" for name in names]
+    return shared
+
+
 def compare(repo: Path, facts: list[Facts]) -> Comparison:
     """Check every pair. Only pairs that share a file can conflict textually."""
     result = Comparison()
@@ -115,9 +125,9 @@ def compare(repo: Path, facts: list[Facts]) -> Comparison:
                     Conflict("textual", b.task_id, a.task_id, files, TEXTUAL_REASON)
                 ]
                 continue  # the pair cannot land; more reasons would add nothing
-        overlap = structural_overlap(a.symbols, b.symbols)
+        overlap = same_code(a, b)
         if overlap:
-            why = "both tasks changed the same function or class"
+            why = "both tasks changed the same function, class or name"
             found.append(Conflict("structural", b.task_id, a.task_id, overlap, why))
         related = clashes(a.task_id, a.effect, b.task_id, b.effect)
         certain = [str(c) for c in related if c.certain]

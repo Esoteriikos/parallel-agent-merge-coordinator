@@ -4,7 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from merge_coordinator.callgraph import Effect, _compare, clashes, effect, parse_module
+from merge_coordinator.callgraph import (
+    Effect,
+    _compare,
+    changed_by_both,
+    clashes,
+    effect,
+    parse_module,
+)
 from merge_coordinator.conflicts import read_change
 from tests.fixture import make_fixture_repo
 
@@ -133,3 +140,32 @@ def test_effect_reads_packages_and_relative_imports_from_git(tmp_path: Path) -> 
         other = effect(read_change(repo, "main", f"task/{name}"))
         found[name] = [c.ref for c in clashes("a", rename, "b", other) if c.certain]
     assert found == {"relative": ["pkg.core::load"], "package": ["pkg::load"], "broken": []}
+
+
+def test_changed_by_both(tmp_path: Path) -> None:
+    source = (
+        "import os\n\n\nclass Box:\n    def a(self):\n        return 1\n\n"
+        "    def b(self):\n        return 2\n"
+    )
+    new_method = source + "\n    def c(self):\n        return 3\n"
+    branches = {
+        "method": {"m.py": new_method},
+        "edit-a": {"m.py": source.replace("return 1", "return 10")},
+        "edit-a-too": {"m.py": source.replace("return 1", "return 11")},
+        "same-edit": {"m.py": source.replace("return 1", "return 10")},
+        "comment-a": {"m.py": source.replace("return 1", "return 1  # one")},
+        "no-class": {"m.py": "import os\n"},
+        "broken": {"m.py": "def (:\n"},
+    }
+    repo = make_fixture_repo(tmp_path / "repo", branches, {"m.py": source})
+    effects = {n: effect(read_change(repo, "main", f"task/{n}")) for n in branches}
+
+    def both(a: str, b: str) -> list[str] | None:
+        return changed_by_both(effects[a], effects[b], "m.py")
+
+    assert both("edit-a", "edit-a-too") == ["Box.a"]
+    assert both("edit-a", "method") == []
+    assert both("edit-a", "same-edit") == []
+    assert both("edit-a", "comment-a") == []
+    assert both("edit-a", "no-class") == ["Box.a"]
+    assert both("edit-a", "broken") is None

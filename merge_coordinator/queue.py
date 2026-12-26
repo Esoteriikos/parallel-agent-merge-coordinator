@@ -203,11 +203,20 @@ class MergeQueue:
         return [c for c in self.known.between(a, b) if c.kind in active]
 
     def _held_by_prediction(self, task: Facts) -> list[Conflict]:
-        return [
+        """Predicted conflicts with tasks that have landed.
+
+        Whether git can merge depends on what was merged before, so a textual conflict
+        between two tasks only counts if the integration branch has it too.
+        """
+        found = [
             Conflict(c.kind, task.task_id, other.task_id, c.details, c.explanation)
             for other, _ in self.landed
             for c in self._blocking(task.task_id, other.task_id)
         ]
+        textual = any(c.kind == "textual" for c in found)
+        if textual and merge_tree(self.repo, self.tip, task.commit).clean:
+            return [c for c in found if c.kind != "textual"]
+        return found
 
     def _process(self, tasks: list[Facts]) -> None:
         if self.policy.choose:
@@ -273,7 +282,7 @@ class MergeQueue:
             status="merged" if merged else "held",
             commit=task.commit,
             changed_files=task.change.files,
-            changed_symbols=sorted(task.all_symbols.refs()),
+            changed_symbols=sorted(task.symbols.refs()),
             expected_files=task.candidate.expected_files,
             expected_symbols=task.candidate.expected_symbols,
             conflicts=notes if merged else self.reasons[task.task_id],
