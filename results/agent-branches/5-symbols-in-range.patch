@@ -1,0 +1,72 @@
+diff --git a/merge_coordinator/scan.py b/merge_coordinator/scan.py
+index fe6ba60..fb93afc 100644
+--- a/merge_coordinator/scan.py
++++ b/merge_coordinator/scan.py
+@@ -69,5 +69,24 @@ def owners_of_range(symbols: list[Symbol], start: int, end: int) -> set[str]:
+     return found
+ 
+ 
++def describe_line(source: str, line: int) -> str:
++    """Say which function, method or class owns ``line``, e.g. "line 3, at module level"."""
++    try:
++        ast.parse(source)
++    except SyntaxError:
++        return f"line {line}, in source that could not be parsed"
++    symbols = scan_source(source)
++    owner = owner_of(symbols, line)
++    if owner is None:
++        return f"line {line}, at module level"
++    kind = owner.kind
++    parent = owner.qualname.rpartition(".")[0]
++    if kind == "function" and any(
++        s.kind == "class" and s.qualname == parent and s.contains(owner.start) for s in symbols
++    ):
++        kind = "method"
++    return f"line {line}, in {kind} {owner.qualname}"
++
++
+ def is_python(path: str) -> bool:
+     return path.endswith(".py")
+diff --git a/tests/test_describe_line.py b/tests/test_describe_line.py
+new file mode 100644
+index 0000000..0fa1130
+--- /dev/null
++++ b/tests/test_describe_line.py
+@@ -0,0 +1,37 @@
++import pytest
++
++from merge_coordinator.scan import describe_line
++
++SOURCE = """import os
++
++class Cart:
++    total = 0
++
++    @property
++    def add_item(self):
++        def inner():
++            pass
++        return inner
++
++def top():
++    pass
++"""
++
++
++@pytest.mark.parametrize(
++    ("line", "expected"),
++    [
++        (1, "line 1, at module level"),
++        (4, "line 4, in class Cart"),
++        (6, "line 6, in method Cart.add_item"),
++        (10, "line 10, in method Cart.add_item"),
++        (9, "line 9, in function Cart.add_item.inner"),
++        (13, "line 13, in function top"),
++    ],
++)
++def test_describe_line(line: int, expected: str) -> None:
++    assert describe_line(SOURCE, line) == expected
++
++
++def test_broken_source_is_not_called_module_level() -> None:
++    assert describe_line("def (:\n", 1) == "line 1, in source that could not be parsed"

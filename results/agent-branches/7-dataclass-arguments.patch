@@ -1,0 +1,246 @@
+diff --git a/merge_coordinator/callgraph.py b/merge_coordinator/callgraph.py
+index 744b66b..c42e604 100644
+--- a/merge_coordinator/callgraph.py
++++ b/merge_coordinator/callgraph.py
+@@ -19,6 +19,7 @@ from merge_coordinator.scan import is_python
+ FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+ # Decorators known to leave the way a function is called unchanged.
+ TRANSPARENT = frozenset({"staticmethod", "classmethod", "abstractmethod", "override"})
++DATACLASS = frozenset({"dataclass", "dataclasses.dataclass"})
+ 
+ 
+ # --- signatures --------------------------------------------------------------
+@@ -75,6 +76,96 @@ class Signature:
+         return self.required <= filled | call.keywords
+ 
+ 
++def _flag(call: ast.expr | None, name: str, default: bool) -> bool | None:
++    """A True/False keyword of a call. None if it cannot be read from the source."""
++    for keyword in call.keywords if isinstance(call, ast.Call) else []:
++        if keyword.arg is None:
++            return None
++        if keyword.arg == name:
++            value = keyword.value
++            return value.value if isinstance(value, ast.Constant) else None
++    return default
++
++
++def _annotated_as(annotation: ast.expr, name: str) -> bool:
++    """Is it ``name``, ``name[...]`` or ``module.name``, possibly written as a string?"""
++    if isinstance(annotation, ast.Constant):
++        text = str(annotation.value)
++    else:
++        text = ast.unparse(annotation)
++    return text.split("[", 1)[0].rsplit(".", 1)[-1] == name
++
++
++def _dataclass_signature(node: ast.ClassDef) -> Signature | None:
++    """The arguments of the ``__init__`` that ``@dataclass`` writes, if the source tells."""
++    decorator = next(
++        (
++            d
++            for d in node.decorator_list
++            if ast.unparse(d.func if isinstance(d, ast.Call) else d) in DATACLASS
++        ),
++        None,
++    )
++    if (
++        decorator is None
++        or node.bases
++        or node.keywords
++        or _flag(decorator, "init", True) is not True
++    ):
++        return None
++    kw_only = _flag(decorator, "kw_only", False)
++    if kw_only is None:
++        return None
++    fields: dict[str, tuple[bool, bool]] = {}  # name -> (required, keyword only)
++    for statement in node.body:
++        if isinstance(statement, FUNCTION):
++            if statement.name == "__init__":
++                return None
++            continue
++        if isinstance(statement, ast.ClassDef):
++            continue
++        if not isinstance(statement, ast.AnnAssign):
++            # An __init__ or a field bound some other way, for example inside an if.
++            if any(
++                isinstance(n, ast.AnnAssign)
++                or (isinstance(n, FUNCTION) and n.name == "__init__")
++                or (isinstance(n, ast.Name) and n.id == "__init__")
++                for n in ast.walk(statement)
++            ):
++                return None
++            continue
++        if not isinstance(statement.target, ast.Name):
++            continue
++        if _annotated_as(statement.annotation, "ClassVar"):
++            continue
++        if _annotated_as(statement.annotation, "KW_ONLY"):
++            kw_only = True
++            continue
++        value = statement.value
++        required, keyword, init = value is None, kw_only, True
++        if isinstance(value, ast.Call) and ast.unparse(value.func) in (
++            "field",
++            "dataclasses.field",
++        ):
++            init = _flag(value, "init", True)
++            keyword = _flag(value, "kw_only", kw_only)
++            required = not {"default", "default_factory"} & {k.arg for k in value.keywords}
++            if init is None or keyword is None or any(k.arg is None for k in value.keywords):
++                return None
++        if init:
++            fields[statement.target.id] = (required, keyword)
++        else:
++            fields.pop(statement.target.id, None)
++    return Signature(
++        tuple(name for name, (_, keyword) in fields.items() if not keyword),
++        0,
++        frozenset(name for name, (required, _) in fields.items() if required),
++        frozenset(name for name, (_, keyword) in fields.items() if keyword),
++        varargs=False,
++        varkw=False,
++    )
++
++
+ # --- one module --------------------------------------------------------------
+ 
+ 
+@@ -131,6 +222,7 @@ def _bind(module: Module, body: list[ast.stmt], path: str, prefix: str = "") ->
+             header = [*node.bases, *node.keywords, *node.decorator_list]
+             module.bodies[prefix + node.name] = " ".join(ast.dump(h) for h in header)
+             _bind(module, node.body, path, f"{prefix}{node.name}.")
++            _bind_dataclass(module, node, prefix)
+         elif isinstance(node, ast.Import | ast.ImportFrom):
+             for local, target in _import_targets(node, path):
+                 if local == "*":
+@@ -171,6 +263,19 @@ def _bind_function(module: Module, node: ast.FunctionDef | ast.AsyncFunctionDef,
+         module.signatures[name] = Signature.of(node, bound=bound)
+ 
+ 
++def _bind_dataclass(module: Module, node: ast.ClassDef, prefix: str) -> None:
++    signature = _dataclass_signature(node)
++    if signature is None:
++        return
++    name = f"{prefix}{node.name}.__init__"
++    module.signatures[name] = signature
++    # Sets are sorted so that equal signatures always give the same text.
++    module.bodies[name] = (
++        f"dataclass {signature.positional} {sorted(signature.required)} "
++        f"{sorted(signature.keyword_only)}"
++    )
++
++
+ def _stored(targets: list[ast.expr]) -> list[str]:
+     return [
+         n.id
+diff --git a/tests/test_callgraph_dataclass.py b/tests/test_callgraph_dataclass.py
+new file mode 100644
+index 0000000..c74561d
+--- /dev/null
++++ b/tests/test_callgraph_dataclass.py
+@@ -0,0 +1,103 @@
++from __future__ import annotations
++
++import pytest
++
++from merge_coordinator.callgraph import Effect, _compare, clashes, parse_module
++
++HEADER = (
++    "import dataclasses\nfrom dataclasses import dataclass, field\nfrom typing import ClassVar\n"
++)
++
++
++def signature(body: str, decorator: str = "@dataclass", bases: str = ""):
++    module = parse_module("core.py", f"{HEADER}\n\n{decorator}\nclass Item{bases}:\n{body}")
++    assert module
++    return module.signatures.get("Item.__init__")
++
++
++def shape(body: str, decorator: str = "@dataclass") -> tuple[tuple, set, set]:
++    found = signature(body, decorator)
++    assert found
++    return found.positional, set(found.required), set(found.keyword_only)
++
++
++@pytest.mark.parametrize(
++    "decorator",
++    ["@dataclass", "@dataclass()", "@dataclass(frozen=True)", "@dataclasses.dataclass(slots=True)"],
++)
++def test_fields_are_arguments_in_order(decorator: str) -> None:
++    body = "    name: str\n    size: int = 1\n    LIMIT = 3\n"
++    assert shape(body, decorator) == (("name", "size"), {"name"}, set())
++
++
++def test_field_calls_and_class_variables() -> None:
++    body = (
++        "    a: int = field()\n"
++        "    b: list = field(default_factory=list)\n"
++        "    c: int = dataclasses.field(default=2)\n"
++        "    d: int = field(init=False, default=0)\n"
++        "    e: ClassVar[int] = 1\n"
++        "    f: 'typing.ClassVar' = 1\n"
++        "    g: int = field(repr=False, kw_only=True)\n"
++    )
++    assert shape(body) == (("a", "b", "c"), {"a", "g"}, {"g"})
++
++
++def test_keyword_only() -> None:
++    body = "    a: int\n    b: int = field(default=1, kw_only=False)\n"
++    assert shape(body, "@dataclass(kw_only=True)") == (("b",), {"a"}, {"a"})
++    body = "    a: int\n    _: dataclasses.KW_ONLY\n    b: int\n"
++    assert shape(body) == (("a",), {"a", "b"}, {"b"})
++
++
++@pytest.mark.parametrize(
++    ("body", "decorator", "bases"),
++    [
++        ("    a: int\n", "@dataclass", "(Base)"),
++        ("    a: int\n", "@dataclass(init=False)", ""),
++        ("    a: int\n\n    def __init__(self):\n        pass\n", "@dataclass", ""),
++        ("    a: int\n    if True:\n        b: int\n", "@dataclass", ""),
++        ("    a: int\n", "@other", ""),
++    ],
++)
++def test_no_signature_is_guessed(body: str, decorator: str, bases: str) -> None:
++    found = signature(body, decorator, bases)
++    # A hand-written __init__ keeps its own signature.
++    assert found is None or "def __init__" in body and not found.positional
++
++
++@pytest.mark.parametrize(
++    ("fields", "breaks"),
++    [
++        ("    name: str\n    size: int\n", True),  # size is now required
++        ("    size: int = 1\n    name: str = ''\n", False),
++        ("    name: str\n", False),
++        ("    title: str\n    size: int = 1\n", False),  # the call passes it by position
++        ("    name: str\n    size: int = 1\n    extra: int = 0\n", False),
++    ],
++)
++def test_changed_fields_clash_with_a_new_call(fields: str, breaks: bool) -> None:
++    core = f"{HEADER}\n\n@dataclass\nclass Item:\n"
++    changes = []
++    for path, old, new in [
++        ("core.py", core + "    name: str\n    size: int = 1\n", core + fields),
++        ("app.py", "import core\n", "import core\n\nitem = core.Item('x')\n"),
++    ]:
++        before, after = parse_module(path, old), parse_module(path, new)
++        assert before and after
++        result = Effect()
++        _compare(result, before, after)
++        changes.append(result)
++    found = [c.ref for c in clashes("a", changes[0], "b", changes[1]) if c.certain]
++    assert found == (["core::Item.__init__"] if breaks else [])
++
++
++def test_reordered_fields_are_a_change() -> None:
++    core = f"{HEADER}\n\n@dataclass\nclass Item:\n"
++    old = parse_module("core.py", core + "    a: int\n    b: str\n")
++    new = parse_module("core.py", core + "    b: str\n    a: int\n")
++    assert old and new
++    result = Effect()
++    _compare(result, old, new)
++    before, after = result.signatures["core::Item.__init__"]
++    assert (before.positional, after.positional) == (("a", "b"), ("b", "a"))

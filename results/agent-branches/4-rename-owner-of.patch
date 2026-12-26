@@ -1,0 +1,48 @@
+diff --git a/merge_coordinator/scan.py b/merge_coordinator/scan.py
+index fe6ba60..c6f15f9 100644
+--- a/merge_coordinator/scan.py
++++ b/merge_coordinator/scan.py
+@@ -48,8 +48,10 @@ def scan_source(source: str) -> list[Symbol]:
+     return symbols
+ 
+ 
+-def owner_of(symbols: list[Symbol], line: int) -> Symbol | None:
++def innermost_symbol(symbols: list[Symbol], line: int) -> Symbol | None:
+     """The innermost symbol containing ``line``, or None for module-level code."""
++    if not symbols:
++        return None
+     best: Symbol | None = None
+     for symbol in symbols:
+         if not symbol.contains(line):
+@@ -63,7 +65,7 @@ def owners_of_range(symbols: list[Symbol], start: int, end: int) -> set[str]:
+     """Qualified names of the innermost symbols covering any line in [start, end]."""
+     found: set[str] = set()
+     for line in range(start, max(start, end) + 1):
+-        owner = owner_of(symbols, line)
++        owner = innermost_symbol(symbols, line)
+         if owner is not None:
+             found.add(owner.qualname)
+     return found
+diff --git a/tests/test_scan.py b/tests/test_scan.py
+index b7c098a..3f766f2 100644
+--- a/tests/test_scan.py
++++ b/tests/test_scan.py
+@@ -1,4 +1,4 @@
+-from merge_coordinator.scan import owner_of, owners_of_range, scan_source
++from merge_coordinator.scan import innermost_symbol, owners_of_range, scan_source
+ 
+ SOURCE = """import os
+ 
+@@ -27,9 +27,9 @@ def test_scan_finds_nested_symbols_with_decorators() -> None:
+ 
+ def test_owner_is_innermost() -> None:
+     symbols = scan_source(SOURCE)
+-    assert owner_of(symbols, 11).qualname == "Thing.method.inner"
+-    assert owner_of(symbols, 8).qualname == "Thing"
+-    assert owner_of(symbols, 1) is None
++    assert innermost_symbol(symbols, 11).qualname == "Thing.method.inner"
++    assert innermost_symbol(symbols, 8).qualname == "Thing"
++    assert innermost_symbol(symbols, 1) is None
+     assert owners_of_range(symbols, 4, 10) == {"top", "Thing", "Thing.method"}
+ 
+ 

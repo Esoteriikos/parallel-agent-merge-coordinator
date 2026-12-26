@@ -1,0 +1,74 @@
+diff --git a/merge_coordinator/report.py b/merge_coordinator/report.py
+index 0268f97..a06afad 100644
+--- a/merge_coordinator/report.py
++++ b/merge_coordinator/report.py
+@@ -6,6 +6,15 @@ import json
+ from dataclasses import dataclass, field
+ from typing import Any
+ 
++# What to do about a held task, by conflict kind.
++ADVICE: dict[str, str] = {
++    "textual": "redo the change on top of the integration branch, resolve the overlap, merge again",
++    "structural": "combine both edits to the shared function or class by hand, then merge again",
++    "reference": "update the use to match what the partner task changed, then merge again",
++    "behavioural": "run the failing tests on the merged code, fix the clash, then merge again",
++    "self": "fix the failing tests on the task's own branch, then merge again",
++}
++
+ 
+ @dataclass
+ class Conflict:
+@@ -126,6 +135,8 @@ class RunReport:
+                 lines.append(f"        {c.kind} conflict{with_whom}: {c.explanation}")
+                 for d in c.details[:6]:
+                     lines.append(f"          - {d}")
++                if o.status == "held":
++                    lines.append(f"          advice: {ADVICE[c.kind]}")
+         for task_id, error in self.agent_errors.items():
+             lines.append(f"FAILED  {task_id:<22} {error}")
+         for lines_seen in self.flaky:
+diff --git a/tests/test_report_advice.py b/tests/test_report_advice.py
+new file mode 100644
+index 0000000..63ee3f9
+--- /dev/null
++++ b/tests/test_report_advice.py
+@@ -0,0 +1,39 @@
++"""Advice printed under the conflicts of held tasks."""
++
++import pytest
++
++from merge_coordinator.report import ADVICE, Conflict, RunReport, TaskOutcome
++
++
++def render(status: str, conflicts: list[Conflict]) -> list[str]:
++    """Render a report holding one task with these conflicts."""
++    outcome = TaskOutcome("b", status, "c" * 40, ["x.py"], [], [], [], conflicts)
++    report = RunReport(
++        repo="repo",
++        base="main",
++        base_commit="a" * 40,
++        integration_branch="integration",
++        integration_commit="d" * 40,
++        test_command="pytest",
++        outcomes=[outcome],
++    )
++    return report.render().splitlines()
++
++
++@pytest.mark.parametrize("kind", ["textual", "structural", "reference", "behavioural", "self"])
++def test_held_task_gets_advice_after_details(kind: str) -> None:
++    lines = render("held", [Conflict(kind, "b", "a", ["detail"], "why")])
++    at = lines.index("          - detail")
++    assert lines[at + 1] == f"          advice: {ADVICE[kind]}"
++
++
++def test_each_conflict_gets_its_own_advice() -> None:
++    conflicts = [Conflict("structural", "b", "a"), Conflict("reference", "b", "a")]
++    lines = render("held", conflicts)
++    advice = [line.strip() for line in lines if line.strip().startswith("advice:")]
++    assert advice == [f"advice: {ADVICE['structural']}", f"advice: {ADVICE['reference']}"]
++
++
++def test_merged_task_gets_no_advice() -> None:
++    lines = render("merged", [Conflict("structural", "b", "a")])
++    assert not any("advice:" in line for line in lines)

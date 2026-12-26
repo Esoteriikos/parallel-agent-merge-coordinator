@@ -1,0 +1,259 @@
+diff --git a/merge_coordinator/callgraph.py b/merge_coordinator/callgraph.py
+index 744b66b..de1c884 100644
+--- a/merge_coordinator/callgraph.py
++++ b/merge_coordinator/callgraph.py
+@@ -4,6 +4,11 @@ Every name bound at module level (functions, classes, methods, constants, import
+ reference ``module::name``. A task's *effect* lists the references it removed, the call
+ signatures and bodies it changed, and the references its new code uses. Two effects clash
+ when one task takes away something the other started to use.
++
++A method call on an unknown object is the vague ``?.name``. It is resolved to
++``module::Class.method`` only for a parameter annotated with a class, or a local variable
++bound exactly once, directly from a call to a class. An imported name counts as a class if
++it is written in CapWords, since only one file is read at a time.
+ """
+ 
+ from __future__ import annotations
+@@ -95,6 +100,7 @@ class Module:
+     bodies: dict[str, str] = field(default_factory=dict)  # name -> normalised source
+     signatures: dict[str, Signature] = field(default_factory=dict)
+     imports: dict[str, str] = field(default_factory=dict)  # local name -> reference
++    classes: set[str] = field(default_factory=set)
+     uses: list[Use] = field(default_factory=list)
+     dynamic: bool = False  # star imports or a module __getattr__: absence proves nothing
+ 
+@@ -130,6 +136,7 @@ def _bind(module: Module, body: list[ast.stmt], path: str, prefix: str = "") ->
+         elif isinstance(node, ast.ClassDef):
+             header = [*node.bases, *node.keywords, *node.decorator_list]
+             module.bodies[prefix + node.name] = " ".join(ast.dump(h) for h in header)
++            module.classes.add(prefix + node.name)
+             _bind(module, node.body, path, f"{prefix}{node.name}.")
+         elif isinstance(node, ast.Import | ast.ImportFrom):
+             for local, target in _import_targets(node, path):
+@@ -180,6 +187,52 @@ def _stored(targets: list[ast.expr]) -> list[str]:
+     ]
+ 
+ 
++def _bound_names(body: list[ast.stmt]) -> Counter[str]:
++    """How often a function body may bind each name. Nested scopes count only ``nonlocal``."""
++    counts: Counter[str] = Counter()
++    stack: list[ast.AST] = list(body)
++    while stack:
++        node = stack.pop()
++        if isinstance(node, (*FUNCTION, ast.ClassDef)):
++            counts[node.name] += 1
++            for inner in ast.walk(node):
++                if isinstance(inner, ast.Nonlocal):
++                    counts.update(inner.names)
++            continue
++        if isinstance(node, ast.Lambda):
++            continue
++        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
++            counts[node.id] += 1
++        elif isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and node.name:
++            counts[node.name] += 1
++        elif isinstance(node, ast.MatchMapping) and node.rest:
++            counts[node.rest] += 1
++        elif isinstance(node, ast.Import | ast.ImportFrom):
++            counts.update(a.asname or a.name.split(".")[0] for a in node.names)
++        stack.extend(ast.iter_child_nodes(node))
++    return counts
++
++
++def _assigned_calls(body: list[ast.stmt]) -> list[tuple[str, ast.Call]]:
++    """``name = call()`` statements of a function body, outside nested scopes."""
++    found: list[tuple[str, ast.Call]] = []
++    stack: list[ast.AST] = list(body)
++    while stack:
++        node = stack.pop()
++        if isinstance(node, (*FUNCTION, ast.ClassDef, ast.Lambda)):
++            continue
++        if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Call):
++            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
++            found += [(t.id, node.value) for t in targets if isinstance(t, ast.Name)]
++        stack.extend(ast.iter_child_nodes(node))
++    return found
++
++
++def _cap_words(name: str) -> bool:
++    bare = name.lstrip("_")
++    return bare[:1].isupper() and not bare.isupper()
++
++
+ def _import_targets(node: ast.Import | ast.ImportFrom, path: str) -> list[tuple[str, str]]:
+     """(local name, reference) pairs. A module reference has no ``::``."""
+     if isinstance(node, ast.Import):
+@@ -204,6 +257,7 @@ class _UseCollector(ast.NodeVisitor):
+         self.module = module
+         self.path = path
+         self.scopes: list[dict[str, str | None]] = []
++        self.types: list[dict[str, str]] = []  # per scope: variable -> class reference
+         self.owner: list[str] = []
+         self.classes: list[str] = []
+ 
+@@ -225,6 +279,44 @@ class _UseCollector(ast.NodeVisitor):
+             return ref, ref
+         return None, None
+ 
++    def _class_of(self, node: ast.expr) -> str | None:
++        """The class an expression like ``Box`` or ``core.Box`` names, if it is known."""
++        attributes: list[str] = []
++        while isinstance(node, ast.Attribute):
++            attributes.insert(0, node.attr)
++            node = node.value
++        if not isinstance(node, ast.Name):
++            return None
++        binding, target = self._resolve(node.id)
++        if target is None:
++            return None
++        if binding == target:  # defined in this module
++            name = ".".join([node.id, *attributes])
++            return f"{self.module.name}::{name}" if name in self.module.classes else None
++        if "::" in target:  # from module import Class
++            known = not attributes and _cap_words(target.rsplit("::", 1)[1])
++            return target if known else None
++        # import module; module.Class
++        if not attributes or not _cap_words(attributes[-1]):
++            return None
++        if any(_cap_words(a) for a in attributes[:-1]):
++            return None
++        return f"{'.'.join([target, *attributes[:-1]])}::{attributes[-1]}"
++
++    def _annotated_class(self, node: ast.expr | None) -> str | None:
++        if isinstance(node, ast.Constant) and isinstance(node.value, str):
++            try:
++                node = ast.parse(node.value, mode="eval").body
++            except (SyntaxError, ValueError):
++                return None
++        return None if node is None else self._class_of(node)
++
++    def _type_of(self, name: str) -> str | None:
++        for scope, types in zip(reversed(self.scopes), reversed(self.types), strict=True):
++            if name in scope:
++                return types.get(name)
++        return None
++
+     def _refer(self, node: ast.expr, call: Call | None) -> None:
+         """Record what an expression like ``a.b.c`` refers to."""
+         attributes: list[str] = []
+@@ -240,6 +332,11 @@ class _UseCollector(ast.NodeVisitor):
+         if root.id in ("self", "cls") and self.classes and len(attributes) == 1:
+             self._add(f"{self.module.name}::{self.classes[-1]}.{attributes[0]}", call)
+             return
++        known = self._type_of(root.id)
++        if known and call is not None and len(attributes) == 1:
++            self._add(f"{known}.{attributes[0]}", call)
++            self._add(known, None)
++            return
+         binding, target = self._resolve(root.id)
+         if binding is not None and binding != target:
+             self._add(binding, None)  # the import itself must still be there
+@@ -301,9 +398,26 @@ class _UseCollector(ast.NodeVisitor):
+             n.arg: None for n in ast.walk(node.args) if isinstance(n, ast.arg)
+         }
+         self._locals(body, scope)
++        bound = _bound_names(body)
++        args = node.args
++        # Annotations are read outside the function's own scope. *args and **kwargs are
++        # containers, so their annotation is not the type of the name.
++        annotated = {
++            a.arg: self._annotated_class(a.annotation)
++            for a in [*args.posonlyargs, *args.args, *args.kwonlyargs]
++        }
++        types = {name: ref for name, ref in annotated.items() if ref and not bound[name]}
++        parameters = {a.arg for a in ast.walk(args) if isinstance(a, ast.arg)}
+         self.scopes.append(scope)
++        self.types.append(types)
++        for name, value in _assigned_calls(body):
++            if bound[name] == 1 and name not in parameters and name in scope:
++                ref = self._class_of(value.func)
++                if ref:
++                    types[name] = ref
+         for child in body:
+             self.visit(child)
++        self.types.pop()
+         self.scopes.pop()
+ 
+     def _locals(self, body: list, scope: dict[str, str | None]) -> None:
+@@ -350,7 +464,9 @@ class _UseCollector(ast.NodeVisitor):
+         for generator in node.generators:
+             scope.update(dict.fromkeys(_stored([generator.target])))
+         self.scopes.append(scope)
++        self.types.append({})
+         self.generic_visit(node)
++        self.types.pop()
+         self.scopes.pop()
+ 
+     visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = _comprehension
+diff --git a/tests/test_callgraph_variables.py b/tests/test_callgraph_variables.py
+new file mode 100644
+index 0000000..b9c620d
+--- /dev/null
++++ b/tests/test_callgraph_variables.py
+@@ -0,0 +1,66 @@
++from __future__ import annotations
++
++import pytest
++
++from merge_coordinator.callgraph import clashes, effect, parse_module
++from merge_coordinator.conflicts import Change
++
++
++def refs(source: str) -> set[str]:
++    module = parse_module("app.py", source)
++    assert module
++    return {u.ref for u in module.uses if u.ref.endswith("area")}
++
++
++@pytest.mark.parametrize(
++    "source",
++    [
++        "import core\n\ndef f():\n    box = core.Box(3)\n    box.area()\n",
++        "from core import Box\n\ndef f():\n    box = Box(3)\n    box.area()\n",
++        "def f():\n    from core import Box\n    box: Box = Box(3)\n    box.area()\n",
++        "import core\n\ndef f(box: core.Box):\n    box.area()\n",
++        "from core import Box\n\ndef f(*, box: 'Box'):\n    box.area()\n",
++        "from core import Box\n\ndef f(box: Box):\n    return lambda: box.area()\n",
++    ],
++)
++def test_known_class(source: str) -> None:
++    assert refs(source) == {"core::Box.area"}
++
++
++def test_class_of_the_same_module() -> None:
++    source = "class Box:\n    pass\n\ndef f():\n    box = Box()\n    box.area()\n"
++    assert refs(source) == {"app::Box.area"}
++
++
++@pytest.mark.parametrize(
++    "body",
++    [
++        "def f():\n    box = Box()\n    box = other()\n    box.area()\n",
++        "def f():\n    box = Box()\n    box += 1\n    box.area()\n",
++        "def f(items):\n    box = Box()\n    for box in items:\n        box.area()\n",
++        "def f(box):\n    box = Box()\n    box.area()\n",
++        "def f(box: Box):\n    box = other()\n    box.area()\n",
++        "def f():\n    box = Box()\n    def g():\n        nonlocal box\n        box = 1\n"
++        "    box.area()\n",
++        "def f(value):\n    box = Box()\n    match value:\n        case box:\n"
++        "            box.area()\n",
++        "def f(box: Box):\n    def g(box):\n        box.area()\n",
++        "def f(box: Box):\n    return [box.area() for box in other()]\n",
++        "def f(*box: Box):\n    box.area()\n",
++        "def f():\n    box = make_box()\n    box.area()\n",
++        "def f():\n    box = Box.create()\n    box.area()\n",
++        "def f():\n    box = Box()\n    box.lid.area()\n",
++    ],
++)
++def test_unknown_class_keeps_the_vague_form(body: str) -> None:
++    assert refs("from core import Box, make_box\n\n" + body) == {"?.area"}
++
++
++def test_new_call_on_a_variable_of_a_removed_method_is_certain() -> None:
++    core = "class Box:\n    def area(self):\n        return 1\n"
++    renamed = core.replace("area", "size")
++    user = "import core\n\ndef f():\n    box = core.Box()\n    return box.area()\n"
++    rename = effect(Change({"core.py": {}}, {"core.py": core}, {"core.py": renamed}))
++    use = effect(Change({"app.py": {}}, {}, {"app.py": user}))
++    found = clashes("a", rename, "b", use)
++    assert [(c.certain, c.ref) for c in found] == [(True, "core::Box.area")]

@@ -1,0 +1,53 @@
+name: measure
+
+# Timings from a quiet machine. Each job prints its result file.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [scripts/measure_*.py, tests/pairs.py, .github/workflows/measure.yml]
+
+# A new push replaces the runs of the one before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: detection
+            command: scripts/measure_detection.py --repeats 5
+          - name: queue
+            command: scripts/measure_queue.py --seeds 20
+          - name: flaky
+            command: scripts/measure_failures.py --seeds 40
+          - name: agents
+            setup: git fetch -q origin "$AGENTS_BASE:refs/heads/agents-base"
+            command: scripts/measure_agents.py "$AGENTS_BASE"
+          - name: load
+            setup: git clone -q --depth 1 --branch 5.2 https://github.com/django/django ../django
+            command: scripts/measure_load.py ../django
+          - name: history
+            setup: |
+              for name in pallets/click pallets/jinja pallets/flask psf/requests python-attrs/attrs more-itertools/more-itertools mahmoud/boltons encode/httpx; do
+                git clone -q "https://github.com/$name" "../history/$(basename "$name")"
+              done
+            command: scripts/measure_history.py ../history/* --commits 100
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.13"
+      AGENTS_BASE: 6e3f53e2a6a93adef4010ed36d2fc1229105b10a  # where the agents in results/agent-branches started
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.7.13"
+      - run: uv sync --locked
+      - if: matrix.setup
+        run: ${{ matrix.setup }}
+      - run: uv run python ${{ matrix.command }} --out out.json
+      - run: cat out.json
