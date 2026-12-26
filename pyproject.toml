@@ -1,0 +1,36 @@
+[project]
+name = "merge-coordinator"
+version = "0.1.0"
+description = "Run several coding agents on one repository in parallel; find textual, structural and behavioural conflicts before merging; merge through a test gate."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+authors = [{ name = "Esoteriikos" }]
+dependencies = []
+
+[project.scripts]
+mergecoord = "merge_coordinator.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["merge_coordinator"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
