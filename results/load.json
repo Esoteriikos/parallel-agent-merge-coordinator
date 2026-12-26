@@ -1,0 +1,56 @@
+{
+  "data": "one added function per task in a real repository, agents answered by a local endpoint after 5 s, no-op test command",
+  "repository": "https://github.com/django/django",
+  "repository_commit": "9e7cc2b628fe8fd3895986af9b7fc9525034c1b0",
+  "files": 6885,
+  "python_files": 2818,
+  "python_lines": 488009,
+  "commit": "3ff3ea2e91e15d69d784d1a7df575977ef54f78d",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "cpu_count": 4,
+  "python": "3.13.5",
+  "git": "git version 2.56.1",
+  "runs": [
+    {
+      "tasks": 8,
+      "merged": 8,
+      "agent_errors": 0,
+      "total_seconds": 15.66,
+      "agent_phase_seconds": 5.89,
+      "analysis_seconds": 0.08,
+      "other_seconds": 9.69,
+      "test_runs": 2
+    },
+    {
+      "tasks": 16,
+      "merged": 16,
+      "agent_errors": 0,
+      "total_seconds": 21.22,
+      "agent_phase_seconds": 6.81,
+      "analysis_seconds": 0.27,
+      "other_seconds": 14.14,
+      "test_runs": 2
+    },
+    {
+      "tasks": 32,
+      "merged": 32,
+      "agent_errors": 0,
+      "total_seconds": 33.73,
+      "agent_phase_seconds": 9.21,
+      "analysis_seconds": 0.63,
+      "other_seconds": 23.89,
+      "test_runs": 2
+    },
+    {
+      "tasks": 64,
+      "merged": 64,
+      "agent_errors": 0,
+      "total_seconds": 57.92,
+      "agent_phase_seconds": 13.82,
+      "analysis_seconds": 1.19,
+      "other_seconds": 42.9,
+      "test_runs": 2
+    }
+  ]
+}

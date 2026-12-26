@@ -1,61 +1,97 @@
 {
-  "data": "17 hand-written pairs of changes in tests/pairs.py",
-  "commit": "9b6a028b832e4fec56620a6746a5b8177bdcf569",
+  "data": "22 hand-written pairs of changes in tests/pairs.py",
+  "commit": "3ff3ea2e91e15d69d784d1a7df575977ef54f78d",
   "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
-  "cpu": "x86_64",
+  "cpu": "AMD EPYC 7763 64-Core Processor",
   "cpu_count": 4,
   "python": "3.13.5",
   "git": "git version 2.56.1",
   "repeats": 5,
   "summary": {
-    "conflicts": 12,
-    "compatible": 5,
+    "conflicts": 15,
+    "compatible": 7,
     "check_seconds_median": {
-      "textual": 0.0022,
-      "structural": 0.0104,
-      "behavioural": 0.12
+      "textual": 0.0025,
+      "prediction": 0.0162,
+      "tests": 0.122
     },
     "methods": {
       "git": {
-        "missed": 9,
-        "wrongly_stopped": 0,
-        "seconds_per_pair": 0.002
+        "stopped": 3,
+        "missed": 12,
+        "wrongly_stopped": 0
       },
       "git + tests": {
-        "missed": 5,
-        "wrongly_stopped": 0,
-        "seconds_per_pair": 0.122
+        "stopped": 7,
+        "missed": 8,
+        "wrongly_stopped": 0
       },
       "coordinator": {
+        "stopped": 13,
         "missed": 2,
-        "wrongly_stopped": 2,
-        "seconds_per_pair": 0.133
+        "wrongly_stopped": 1
+      },
+      "without same-function check": {
+        "stopped": 10,
+        "missed": 5,
+        "wrongly_stopped": 0
+      },
+      "without call-graph check": {
+        "stopped": 10,
+        "missed": 5,
+        "wrongly_stopped": 1
+      },
+      "without tests": {
+        "stopped": 11,
+        "missed": 4,
+        "wrongly_stopped": 1
+      },
+      "comparing by line, not by name": {
+        "stopped": 13,
+        "missed": 2,
+        "wrongly_stopped": 2
       }
     },
     "missed_by_group": {
       "same lines": {
+        "pairs": 3,
         "git": 0,
         "git + tests": 0,
         "coordinator": 0,
-        "pairs": 3
+        "without same-function check": 0,
+        "without call-graph check": 0,
+        "without tests": 0,
+        "comparing by line, not by name": 0
       },
       "same function, no test covers it": {
+        "pairs": 3,
         "git": 3,
         "git + tests": 3,
         "coordinator": 0,
-        "pairs": 3
+        "without same-function check": 3,
+        "without call-graph check": 0,
+        "without tests": 0,
+        "comparing by line, not by name": 0
       },
       "different functions, a test covers it": {
+        "pairs": 4,
         "git": 4,
         "git + tests": 0,
         "coordinator": 0,
-        "pairs": 4
+        "without same-function check": 0,
+        "without call-graph check": 0,
+        "without tests": 2,
+        "comparing by line, not by name": 0
       },
       "different functions, no test covers it": {
-        "git": 2,
-        "git + tests": 2,
+        "pairs": 5,
+        "git": 5,
+        "git + tests": 5,
         "coordinator": 2,
-        "pairs": 2
+        "without same-function check": 2,
+        "without call-graph check": 5,
+        "without tests": 2,
+        "comparing by line, not by name": 2
       }
     }
   },
@@ -64,306 +100,594 @@
       "pair": "tax-rate-twice",
       "group": "same lines",
       "conflict": true,
-      "textual": true,
-      "structural": true,
-      "behavioural": null,
+      "findings": {
+        "textual": true,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": true,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": true,
         "git + tests": true,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0017,
-        "structural": 0.0124,
-        "behavioural": null
+        "textual": 0.0019,
+        "prediction": 0.0179,
+        "tests": null
       }
     },
     {
       "pair": "two-functions-one-place",
       "group": "same lines",
       "conflict": true,
-      "textual": true,
-      "structural": false,
-      "behavioural": null,
+      "findings": {
+        "textual": true,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": true,
         "git + tests": true,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0015,
-        "structural": 0.0109,
-        "behavioural": null
+        "textual": 0.0019,
+        "prediction": 0.0186,
+        "tests": null
       }
     },
     {
       "pair": "shipping-base",
       "group": "same lines",
       "conflict": true,
-      "textual": true,
-      "structural": true,
-      "behavioural": null,
+      "findings": {
+        "textual": true,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": true,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": true,
         "git + tests": true,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0017,
-        "structural": 0.0112,
-        "behavioural": null
+        "textual": 0.0018,
+        "prediction": 0.0173,
+        "tests": null
       }
     },
     {
       "pair": "heavy-surcharge-added-twice",
       "group": "same function, no test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": true,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": true,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": true,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": false,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0022,
-        "structural": 0.0108,
-        "behavioural": 0.1202
+        "textual": 0.0025,
+        "prediction": 0.0177,
+        "tests": 0.1224
       }
     },
     {
       "pair": "delay-in-ms-with-cap-in-s",
       "group": "same function, no test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": true,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": true,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": true,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": false,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0022,
-        "structural": 0.0104,
-        "behavioural": 0.1202
+        "textual": 0.0025,
+        "prediction": 0.0173,
+        "tests": 0.122
       }
     },
     {
       "pair": "list-early-return-from-dict",
       "group": "same function, no test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": true,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": true,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": true,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": false,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0023,
-        "structural": 0.0106,
-        "behavioural": 0.1198
+        "textual": 0.0026,
+        "prediction": 0.0172,
+        "tests": 0.122
       }
     },
     {
       "pair": "rename-and-new-caller",
       "group": "different functions, a test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": false,
-      "behavioural": true,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": true,
+        "tests": true,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": true,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0021,
-        "structural": 0.0099,
-        "behavioural": 0.1203
+        "textual": 0.0024,
+        "prediction": 0.0124,
+        "tests": 0.1223
       }
     },
     {
       "pair": "new-argument-and-new-caller",
       "group": "different functions, a test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": false,
-      "behavioural": true,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": true,
+        "tests": true,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": true,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0022,
-        "structural": 0.011,
-        "behavioural": 0.1197
+        "textual": 0.0025,
+        "prediction": 0.0152,
+        "tests": 0.122
       }
     },
     {
       "pair": "grams-to-kilograms",
       "group": "different functions, a test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": false,
-      "behavioural": true,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": true,
+        "any_edit_to_same_function": false,
+        "suspected_only": true
+      },
       "stopped_by": {
         "git": false,
         "git + tests": true,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": true,
+        "without tests": false,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0021,
-        "structural": 0.01,
-        "behavioural": 0.1199
+        "textual": 0.0024,
+        "prediction": 0.0124,
+        "tests": 0.1221
       }
     },
     {
       "pair": "none-instead-of-keyerror",
       "group": "different functions, a test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": false,
-      "behavioural": true,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": true,
+        "any_edit_to_same_function": false,
+        "suspected_only": true
+      },
       "stopped_by": {
         "git": false,
         "git + tests": true,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": true,
+        "without tests": false,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0021,
-        "structural": 0.0096,
-        "behavioural": 0.1198
+        "textual": 0.0024,
+        "prediction": 0.0124,
+        "tests": 0.122
       }
     },
     {
       "pair": "separator-and-parser",
       "group": "different functions, no test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": false,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": false
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": false
       },
       "seconds": {
-        "textual": 0.0021,
-        "structural": 0.0098,
-        "behavioural": 0.1196
+        "textual": 0.0024,
+        "prediction": 0.012,
+        "tests": 0.1218
       }
     },
     {
       "pair": "rename-and-untested-caller",
       "group": "different functions, no test covers it",
       "conflict": true,
-      "textual": false,
-      "structural": false,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": true,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": false
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": false,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0021,
-        "structural": 0.0102,
-        "behavioural": 0.12
+        "textual": 0.0024,
+        "prediction": 0.012,
+        "tests": 0.1217
+      }
+    },
+    {
+      "pair": "new-argument-and-untested-caller",
+      "group": "different functions, no test covers it",
+      "conflict": true,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": true,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
+      "stopped_by": {
+        "git": false,
+        "git + tests": false,
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": false,
+        "without tests": true,
+        "comparing by line, not by name": true
+      },
+      "seconds": {
+        "textual": 0.0025,
+        "prediction": 0.0209,
+        "tests": 0.1223
+      }
+    },
+    {
+      "pair": "tidied-import-now-needed",
+      "group": "different functions, no test covers it",
+      "conflict": true,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": true,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
+      "stopped_by": {
+        "git": false,
+        "git + tests": false,
+        "coordinator": true,
+        "without same-function check": true,
+        "without call-graph check": false,
+        "without tests": true,
+        "comparing by line, not by name": true
+      },
+      "seconds": {
+        "textual": 0.0026,
+        "prediction": 0.0106,
+        "tests": 0.1219
+      }
+    },
+    {
+      "pair": "seconds-to-milliseconds",
+      "group": "different functions, no test covers it",
+      "conflict": true,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": true
+      },
+      "stopped_by": {
+        "git": false,
+        "git + tests": false,
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": false
+      },
+      "seconds": {
+        "textual": 0.0025,
+        "prediction": 0.0124,
+        "tests": 0.122
       }
     },
     {
       "pair": "different-files",
       "group": "compatible",
       "conflict": false,
-      "textual": false,
-      "structural": false,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": false
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": false
       },
       "seconds": {
-        "textual": 0.0022,
-        "structural": 0.0102,
-        "behavioural": 0.1201
+        "textual": 0.0026,
+        "prediction": 0.0121,
+        "tests": 0.1221
       }
     },
     {
       "pair": "different-functions",
       "group": "compatible",
       "conflict": false,
-      "textual": false,
-      "structural": false,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": false
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": false
       },
       "seconds": {
-        "textual": 0.0024,
-        "structural": 0.0109,
-        "behavioural": 0.1205
+        "textual": 0.0027,
+        "prediction": 0.0175,
+        "tests": 0.1226
       }
     },
     {
       "pair": "different-methods",
       "group": "compatible",
       "conflict": false,
-      "textual": false,
-      "structural": false,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": false
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": false
       },
       "seconds": {
-        "textual": 0.0022,
-        "structural": 0.0112,
-        "behavioural": 0.1199
+        "textual": 0.0026,
+        "prediction": 0.0172,
+        "tests": 0.1221
       }
     },
     {
       "pair": "docstring-and-new-rule",
       "group": "compatible",
       "conflict": false,
-      "textual": false,
-      "structural": true,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": true,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": true
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0022,
-        "structural": 0.0104,
-        "behavioural": 0.12
+        "textual": 0.0026,
+        "prediction": 0.0174,
+        "tests": 0.122
       }
     },
     {
       "pair": "negative-limit-and-tuple",
       "group": "compatible",
       "conflict": false,
-      "textual": false,
-      "structural": true,
-      "behavioural": false,
+      "findings": {
+        "textual": false,
+        "structural": true,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": true,
+        "suspected_only": false
+      },
       "stopped_by": {
         "git": false,
         "git + tests": false,
-        "coordinator": true
+        "coordinator": true,
+        "without same-function check": false,
+        "without call-graph check": true,
+        "without tests": true,
+        "comparing by line, not by name": true
       },
       "seconds": {
-        "textual": 0.0022,
-        "structural": 0.0104,
-        "behavioural": 0.1199
+        "textual": 0.0025,
+        "prediction": 0.0171,
+        "tests": 0.1223
+      }
+    },
+    {
+      "pair": "rename-keeps-old-name",
+      "group": "compatible",
+      "conflict": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": true
+      },
+      "stopped_by": {
+        "git": false,
+        "git + tests": false,
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": false
+      },
+      "seconds": {
+        "textual": 0.0025,
+        "prediction": 0.0122,
+        "tests": 0.1218
+      }
+    },
+    {
+      "pair": "faster-body-and-new-caller",
+      "group": "compatible",
+      "conflict": false,
+      "findings": {
+        "textual": false,
+        "structural": false,
+        "reference": false,
+        "tests": false,
+        "any_edit_to_same_function": false,
+        "suspected_only": true
+      },
+      "stopped_by": {
+        "git": false,
+        "git + tests": false,
+        "coordinator": false,
+        "without same-function check": false,
+        "without call-graph check": false,
+        "without tests": false,
+        "comparing by line, not by name": false
+      },
+      "seconds": {
+        "textual": 0.0024,
+        "prediction": 0.0122,
+        "tests": 0.1219
       }
     }
   ]

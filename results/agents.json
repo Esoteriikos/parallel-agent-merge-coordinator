@@ -1,0 +1,96 @@
+{
+  "data": "seven changes to this repository by Claude Sonnet subagents working at the same time, results/agent-branches",
+  "base": "6e3f53e2a6a93adef4010ed36d2fc1229105b10a",
+  "tests": "python -m pytest -q --ignore=tests/test_agents.py --ignore=tests/test_queue.py --ignore=tests/test_planner.py --ignore=tests/test_failures.py --ignore=tests/test_conflicts.py --ignore=tests/test_splitter.py --ignore=tests/test_pairs.py --ignore=tests/test_cli.py",
+  "commit": "3ff3ea2e91e15d69d784d1a7df575977ef54f78d",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "cpu_count": 4,
+  "python": "3.13.5",
+  "git": "git version 2.56.1",
+  "methods": [
+    {
+      "method": "git",
+      "landed": 7,
+      "held": {},
+      "result_passes_tests": false,
+      "test_runs": 0
+    },
+    {
+      "method": "git + tests, one at a time",
+      "landed": 6,
+      "held": {
+        "symbols-in-range": [
+          {
+            "kind": "behavioural",
+            "partner": null,
+            "details": [
+              "FAILED tests/test_describe_line.py::test_describe_line[4-line 4, in class Cart] - NameError: name 'owner_of' is not defined",
+              "FAILED tests/test_describe_line.py::test_describe_line[6-line 6, in method Cart.add_item] - NameError: name 'owner_of' is not defined",
+              "FAILED tests/test_describe_line.py::test_describe_line[10-line 10, in method Cart.add_item] - NameError: name 'owner_of' is not defined",
+              "FAILED tests/test_describe_line.py::test_describe_line[9-line 9, in function Cart.add_item.inner] - NameError: name 'owner_of' is not defined",
+              "FAILED tests/test_describe_line.py::test_describe_line[13-line 13, in function top] - NameError: name 'owner_of' is not defined"
+            ]
+          }
+        ]
+      },
+      "result_passes_tests": true,
+      "test_runs": 7,
+      "seconds": 4.27
+    },
+    {
+      "method": "coordinator",
+      "landed": 4,
+      "held": {
+        "readable-times": [
+          {
+            "kind": "structural",
+            "partner": "next-steps",
+            "details": [
+              "merge_coordinator/report.py::RunReport.render"
+            ]
+          }
+        ],
+        "symbols-in-range": [
+          {
+            "kind": "reference",
+            "partner": "rename-owner-of",
+            "details": [
+              "rename-owner-of removed merge_coordinator.scan::owner_of, symbols-in-range uses it"
+            ]
+          }
+        ],
+        "dataclass-arguments": [
+          {
+            "kind": "structural",
+            "partner": "typed-variables",
+            "details": [
+              "merge_coordinator/callgraph.py::_bind"
+            ]
+          }
+        ]
+      },
+      "result_passes_tests": true,
+      "test_runs": 1,
+      "seconds": 0.76
+    },
+    {
+      "method": "coordinator, tests decide on shared functions",
+      "landed": 6,
+      "held": {
+        "symbols-in-range": [
+          {
+            "kind": "reference",
+            "partner": "rename-owner-of",
+            "details": [
+              "rename-owner-of removed merge_coordinator.scan::owner_of, symbols-in-range uses it"
+            ]
+          }
+        ]
+      },
+      "result_passes_tests": true,
+      "test_runs": 2,
+      "seconds": 1.39
+    }
+  ]
+}

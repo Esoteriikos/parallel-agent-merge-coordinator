@@ -1,0 +1,392 @@
+{
+  "data": "commit history of public projects, nearby commits replayed on one base",
+  "commit": "3ff3ea2e91e15d69d784d1a7df575977ef54f78d",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "cpu_count": 4,
+  "python": "3.13.5",
+  "git": "git version 2.56.1",
+  "totals": {
+    "pairs": 1508,
+    "pairs_sharing_a_file": 493,
+    "held": 23,
+    "held_by": {
+      "textual": 0,
+      "structural": 22,
+      "reference": 2
+    }
+  },
+  "projects": [
+    {
+      "repository": "https://github.com/python-attrs/attrs",
+      "head": "bc28ba9b990378ae74de9243aba5adcad562f9f7",
+      "commits": 100,
+      "pairs": 217,
+      "pairs_left_out": 77,
+      "pairs_sharing_a_file": 57,
+      "held": 7,
+      "held_by": {
+        "textual": 0,
+        "structural": 6,
+        "reference": 2
+      },
+      "suspected": 12,
+      "holds": [
+        {
+          "first": "e048efcb395443608d184a149c0adbca166cb833",
+          "second": "74007f67d203f902e88bdecba169786bf44a8aa2",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/attr/_make.py::_transform_attrs"
+          ]
+        },
+        {
+          "first": "74007f67d203f902e88bdecba169786bf44a8aa2",
+          "second": "1c962d15a743a3c18401f0c788f0fd0cb3d9acf8",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/attr/_make.py::Attribute.from_counting_attr"
+          ]
+        },
+        {
+          "first": "74007f67d203f902e88bdecba169786bf44a8aa2",
+          "second": "3b0378dd66d33ebddb52be85b8c4aac6a914b1a2",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/attr/_make.py::_transform_attrs"
+          ]
+        },
+        {
+          "first": "112dd1d49848da7a956c78415e0f571e0dc70d90",
+          "second": "8a78116883c4584f0abe235c7746757bcd276247",
+          "kinds": [
+            "reference"
+          ],
+          "details": [
+            "second removed typing-examples.baseline_examples::attrs, first uses it"
+          ]
+        },
+        {
+          "first": "58c8e9ade6fa4723199e9fd938e7130f079eb2cd",
+          "second": "3bb6382a7ca4ebe681386e3c6b8106993a4d194f",
+          "kinds": [
+            "structural",
+            "reference"
+          ],
+          "details": [
+            "typing-examples/baseline.py::ngc",
+            "typing-examples/pyrefly.py::cc",
+            "first removed typing-examples.baseline::attrs, second uses it",
+            "first removed typing-examples.baseline::ngc, second uses it",
+            "first removed typing-examples.pyrefly::cc, second uses it"
+          ]
+        },
+        {
+          "first": "8f76a5262b3b426bfb6a1127f12d49430d168c8b",
+          "second": "319c53cc178afe980362c1bd59d8109019e344bd",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/attr/_funcs.py::astuple"
+          ]
+        },
+        {
+          "first": "677ed4001c84f77c2ebc6ac36445334a8bb23ea6",
+          "second": "bc28ba9b990378ae74de9243aba5adcad562f9f7",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/attr/_make.py::_transform_attrs"
+          ]
+        }
+      ]
+    },
+    {
+      "repository": "https://github.com/mahmoud/boltons",
+      "head": "d31d821d56c8f7756af9c30a864077f2e5855321",
+      "commits": 100,
+      "pairs": 218,
+      "pairs_left_out": 76,
+      "pairs_sharing_a_file": 17,
+      "held": 0,
+      "held_by": {
+        "textual": 0,
+        "structural": 0,
+        "reference": 0
+      },
+      "suspected": 6,
+      "holds": []
+    },
+    {
+      "repository": "https://github.com/pallets/click",
+      "head": "fb0a8e1a6283e5267478120a6cc0a01909fff3b0",
+      "commits": 100,
+      "pairs": 118,
+      "pairs_left_out": 176,
+      "pairs_sharing_a_file": 61,
+      "held": 1,
+      "held_by": {
+        "textual": 0,
+        "structural": 1,
+        "reference": 0
+      },
+      "suspected": 18,
+      "holds": [
+        {
+          "first": "bc36cd1a2b3bc18f401a98476154dbc5a2d212c9",
+          "second": "6a141c3681027e8124ce5a3c70e608dbbebffafb",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/click/utils.py::echo"
+          ]
+        }
+      ]
+    },
+    {
+      "repository": "https://github.com/pallets/flask",
+      "head": "49943b5a94413a530761350f04e896f76e8d620e",
+      "commits": 100,
+      "pairs": 155,
+      "pairs_left_out": 139,
+      "pairs_sharing_a_file": 55,
+      "held": 1,
+      "held_by": {
+        "textual": 0,
+        "structural": 1,
+        "reference": 0
+      },
+      "suspected": 9,
+      "holds": [
+        {
+          "first": "adf363679da2d9a5ddc564bb2da563c7ca083916",
+          "second": "809d5a8869d4ffe8656680b2438b10f7c8845613",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/flask/helpers.py::redirect"
+          ]
+        }
+      ]
+    },
+    {
+      "repository": "https://github.com/encode/httpx",
+      "head": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "commits": 100,
+      "pairs": 210,
+      "pairs_left_out": 84,
+      "pairs_sharing_a_file": 44,
+      "held": 4,
+      "held_by": {
+        "textual": 0,
+        "structural": 4,
+        "reference": 0
+      },
+      "suspected": 20,
+      "holds": [
+        {
+          "first": "18d7721c385bd06516d91b3e6e8c55c8af9ca7b6",
+          "second": "9415af643f23600403740baad0a466edc5cdbec1",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "httpx/_models.py::Response.raise_for_status"
+          ]
+        },
+        {
+          "first": "99cba6ac642b12f0331d069ae324402c54c4c600",
+          "second": "371b6e946c9e70df3dce79590c195448eac3f635",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "httpx/_auth.py::DigestAuth._build_auth_header"
+          ]
+        },
+        {
+          "first": "371b6e946c9e70df3dce79590c195448eac3f635",
+          "second": "cabd1c095e52e2f67ab63ec17941d3a539d7c877",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "httpx/_client.py::AsyncClient.__init__",
+            "httpx/_client.py::Client.__init__",
+            "tests/test_wsgi.py::test_wsgi_server_port"
+          ]
+        },
+        {
+          "first": "db9072f998b53ff66d50778bf5edee8e2cc8ede1",
+          "second": "7c0cda153d301bde9a011e1dd7157d7e2b20889d",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "httpx/_urlparse.py::urlparse"
+          ]
+        }
+      ]
+    },
+    {
+      "repository": "https://github.com/pallets/jinja",
+      "head": "b09c8735acaa4c2672efd24a254c417c161c0ded",
+      "commits": 100,
+      "pairs": 88,
+      "pairs_left_out": 206,
+      "pairs_sharing_a_file": 28,
+      "held": 0,
+      "held_by": {
+        "textual": 0,
+        "structural": 0,
+        "reference": 0
+      },
+      "suspected": 8,
+      "holds": []
+    },
+    {
+      "repository": "https://github.com/more-itertools/more-itertools",
+      "head": "dee080e17b6f9130c3e381f49578caa258e08a36",
+      "commits": 100,
+      "pairs": 261,
+      "pairs_left_out": 33,
+      "pairs_sharing_a_file": 192,
+      "held": 6,
+      "held_by": {
+        "textual": 0,
+        "structural": 6,
+        "reference": 0
+      },
+      "suspected": 3,
+      "holds": [
+        {
+          "first": "ea68e05fbe566a01ab416a0a2dd5e9637ac4e789",
+          "second": "bd8475cc1e9b2efdbc055ab4af4d4693a9c5cb7a",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "more_itertools/more.py::_islice_helper"
+          ]
+        },
+        {
+          "first": "926acab4ae876eea0697a885996efdf3a32bf0ac",
+          "second": "19ddb972845ab0e5b9b7449d3fd5930781407441",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "more_itertools/more.py::combination_with_replacement_index"
+          ]
+        },
+        {
+          "first": "3ea9b009b19db0e01a83d51cee43e9935c0d657f",
+          "second": "540255d22f95ae7367075cd95caeeae83e28b611",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "more_itertools/more.py::bucket._get_values"
+          ]
+        },
+        {
+          "first": "b5e3886a37209bb880f17d82fbf4ba00ece0e41e",
+          "second": "fbb9a98d8c7b914fcc952afd4976c1bc8deebe87",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "more_itertools/more.py::seekable.peek"
+          ]
+        },
+        {
+          "first": "7f7c94efcf63271ac27dd000d62dd990afa71fd7",
+          "second": "fbb9a98d8c7b914fcc952afd4976c1bc8deebe87",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "more_itertools/more.py::seekable.peek"
+          ]
+        },
+        {
+          "first": "a6df84dc0cc1ba03a7e54f8e6c5a5450b1bfffe5",
+          "second": "5427503d0d3e9d2cfe839c90942d9d1fe3ebc0e0",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "more_itertools/more.py::SequenceView.__getitem__"
+          ]
+        }
+      ]
+    },
+    {
+      "repository": "https://github.com/psf/requests",
+      "head": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+      "commits": 100,
+      "pairs": 241,
+      "pairs_left_out": 53,
+      "pairs_sharing_a_file": 39,
+      "held": 4,
+      "held_by": {
+        "textual": 0,
+        "structural": 4,
+        "reference": 0
+      },
+      "suspected": 11,
+      "holds": [
+        {
+          "first": "34a64bc65ee12dbe8d6cfd15e33e9ee632942dd2",
+          "second": "d63e94f552ebf77ccf45d97e5863ac46500fa2c7",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "requests/__version__.py::__license__"
+          ]
+        },
+        {
+          "first": "d63e94f552ebf77ccf45d97e5863ac46500fa2c7",
+          "second": "9e98a8749a01c12c792833e0e3278763b06c4838",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "requests/utils.py::_validate_header_part"
+          ]
+        },
+        {
+          "first": "96ba401c1296ab1dda74a2365ef36d88f7d144ef",
+          "second": "5b4b64c3467fd7a3c03f91ee641aaa348b6bed3b",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/requests/utils.py::get_netrc_auth"
+          ]
+        },
+        {
+          "first": "561e4b6889f53584c39a67f8794c53a414f68481",
+          "second": "fd628095d7b9ddbf3e987d8a4bf0e6062768916f",
+          "kinds": [
+            "structural"
+          ],
+          "details": [
+            "src/requests/adapters.py::HTTPAdapter.request_url"
+          ]
+        }
+      ]
+    }
+  ]
+}
