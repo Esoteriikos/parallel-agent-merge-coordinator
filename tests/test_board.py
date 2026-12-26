@@ -10,6 +10,8 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
+
 from merge_coordinator.board import make_server, state_of
 from tests.fixture import make_fixture_repo
 
@@ -42,7 +44,10 @@ def serving(source: Path) -> Iterator[Callable]:
         server.server_close()
 
 
-def test_serves_only_this_machine_and_only_reads(tmp_path: Path) -> None:
+def test_serves_only_this_machine_and_only_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
     repo = make_fixture_repo(tmp_path / "repo")
     assert make_server(repo).server_address[0] == "127.0.0.1"
     with serving(repo) as request:
@@ -58,6 +63,14 @@ def test_serves_only_this_machine_and_only_reads(tmp_path: Path) -> None:
             "command": "mergecoord",
             "repo": str(repo),
         }
+
+
+def test_commands_start_the_way_the_board_was_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UV_RUN_RECURSION_DEPTH", "1")  # set by uv run
+    with serving(write_run(tmp_path, "r", STARTED)) as request:
+        assert json.loads(request("/api/runs")[2])["command"] == "uv run mergecoord"
 
 
 def test_reading_goes_on_where_it_stopped(tmp_path: Path) -> None:

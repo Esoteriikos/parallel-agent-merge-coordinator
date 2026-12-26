@@ -56,7 +56,8 @@ def page(browser) -> Iterator:
 
 
 @pytest.fixture
-def board(tmp_path: Path) -> Iterator[tuple[Path, str]]:
+def board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Path, str]]:
+    monkeypatch.delenv("UV_RUN_RECURSION_DEPTH", raising=False)
     repo = make_fixture_repo(tmp_path / "repo")
     server = make_server(repo)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -112,6 +113,7 @@ def test_following_a_run_from_start_to_finish(page, board: tuple[Path, str]) -> 
     expect(detail.locator(".side")).to_have_count(2)
     expect(detail.locator(".side").nth(0).locator(".del mark").first).to_have_text("total")
     expect(detail.locator(".side").nth(1).locator(".add mark").first).to_have_text("total")
+    expect(detail.locator(".side").nth(0).locator("mark").first).to_be_in_viewport()
     commands = detail.locator(".next code").all_text_contents()
     assert [c.split()[:2] for c in commands] == [["mergecoord", "land"], ["mergecoord", "drop"]]
     assert all(c.endswith("report-total") and str(repo) in c for c in commands)

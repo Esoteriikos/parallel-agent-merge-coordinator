@@ -420,7 +420,14 @@ function drawDetail(pair) {
   } else {
     box.replaceChildren(el("h2", { id: "h-detail" }, "Selected"), el("p", { class: "quiet" }, "Pick a task or a pair to see its changes."));
   }
-  [...box.querySelectorAll(".diff")].forEach((d, i) => { if (scroll[i]) [d.scrollTop, d.scrollLeft] = scroll[i]; });
+  // Keep the place when drawing again. The first time, go to the first line that matters.
+  [...box.querySelectorAll(".diff")].forEach((d, i) => {
+    if (scroll[i]) [d.scrollTop, d.scrollLeft] = scroll[i];
+    else {
+      const line = d.querySelector("mark")?.closest(".row");
+      if (line) d.scrollTop = Math.max(0, line.offsetTop - d.offsetTop - d.clientHeight / 2);
+    }
+  });
 }
 
 // --- input ---
