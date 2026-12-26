@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from merge_coordinator import gitutil
-from merge_coordinator.conflicts import SuiteRunner, TestRun, merge_commit, merge_tree
+from merge_coordinator.conflicts import SuiteRunner, TestRun, merge_commit, merge_tree, shown_diff
 from merge_coordinator.planner import (
     TEXTUAL_REASON,
     Candidate,
@@ -48,6 +48,7 @@ class MergeQueue:
         self.landed: list[tuple[Facts, str]] = []  # with the commit that added each
         self.reasons: dict[str, list[Conflict]] = {}
         self.known = Comparison()
+        self.events = runner.events
 
     # -- building commits --
 
@@ -86,7 +87,12 @@ class MergeQueue:
         if not found:
             files = merge_tree(self.repo, onto, task.commit).conflicted_files
             found = [Conflict("textual", task.task_id, None, files, TEXTUAL_REASON)]
-        self.reasons[task.task_id] = found
+        self._hold(task, found)
+
+    def _hold(self, task: Facts, reasons: list[Conflict]) -> None:
+        self.reasons[task.task_id] = reasons
+        conflicts = [c.to_dict() for c in reasons]
+        self.events.emit("held", task=task.task_id, conflicts=conflicts)
 
     # -- landing --
 
@@ -95,7 +101,7 @@ class MergeQueue:
         placed = self._stack(group)
         if not placed:
             return
-        run = self.runner.run(placed[-1][1])
+        run = self.runner.run(placed[-1][1], "together", self._on_branch(placed))
         if run.passed:
             self._advance(placed)
             return
@@ -104,7 +110,7 @@ class MergeQueue:
             if run.passed:
                 self._advance(placed)
             else:
-                self.reasons[placed[0][0].task_id] = self._diagnose(placed[0][0], run)
+                self._hold(placed[0][0], self._diagnose(placed[0][0], run))
             return
         tasks = [task for task, _ in placed]
         apart = self._set_apart(tasks, run)
@@ -118,11 +124,16 @@ class MergeQueue:
             self._land(tasks[:middle])
             self._land(tasks[middle:])
 
+    @staticmethod
+    def _on_branch(placed: list[tuple[Facts, str]]) -> list[str]:
+        return [task.task_id for task, _ in placed]
+
     def _advance(self, placed: list[tuple[Facts, str]]) -> None:
         """Move the branch to the last of these commits, which must have passed the tests."""
         self.tip = placed[-1][1]
         self.landed += placed
         self._set_branch(self.tip)
+        self.events.emit("merged", tasks=self._on_branch(placed), commit=self.tip)
 
     def _set_apart(self, group: list[Facts], failed: TestRun) -> set[str]:
         """Some but not all of a failed group: the ones most likely to be responsible."""
@@ -140,7 +151,8 @@ class MergeQueue:
         passes, fails, evidence = 0, len(placed), failed
         while fails - passes > 1:
             middle = (passes + fails) // 2
-            run = self.runner.run(placed[middle - 1][1])
+            part = placed[:middle]
+            run = self.runner.run(part[-1][1], "search", self._on_branch(part))
             if run.passed:
                 passes = middle
             else:
@@ -152,7 +164,7 @@ class MergeQueue:
         if passes:
             self._advance(placed[:passes])
         culprit = placed[passes][0]
-        self.reasons[culprit.task_id] = self._diagnose(culprit, evidence)
+        self._hold(culprit, self._diagnose(culprit, evidence))
         self._land([task for task, _ in placed[fails:]])
 
     def _diagnose(self, task: Facts, failed: TestRun) -> list[Conflict]:
@@ -161,7 +173,7 @@ class MergeQueue:
             why = "the merged tree fails the tests"
             return [Conflict("behavioural", task.task_id, None, failed.failure_lines(), why)]
         alone = self._merge(self.base_commit, task)
-        solo = self.runner.run(alone or task.commit)
+        solo = self.runner.run(alone or task.commit, "alone", [task.task_id])
         if not solo.passed:
             solo = self.runner.confirm(solo)
         if not solo.passed:
@@ -173,15 +185,18 @@ class MergeQueue:
                     continue
                 partner = self._merge(self.base_commit, other)
                 pair = self._merge(partner, task) if partner else None
-                run = self.runner.run(pair) if pair else None
-                if run and not run.passed:
+                if pair is None:
+                    continue
+                run = self.runner.run(pair, "pair", [other.task_id, task.task_id])
+                if not run.passed:
                     return [self._behavioural(task, other, run)]
         # Passes on the base, fails on all landed tasks: find where in between it turns.
         passes, fails, evidence = 0, len(self.landed), failed
         while fails - passes > 1:
             middle = (passes + fails) // 2
             commit = self._merge(self.landed[middle - 1][1], task)
-            run = self.runner.run(commit) if commit else failed
+            part = [*self._on_branch(self.landed[:middle]), task.task_id]
+            run = self.runner.run(commit, "partner", part) if commit else failed
             if run.passed:
                 passes = middle
             else:
@@ -222,6 +237,10 @@ class MergeQueue:
         if self.policy.choose:
             edges = [pair for pair in self.known.conflicts if self._blocking(*pair)]
             dropped = set(fewest_to_drop([t.task_id for t in tasks], edges))
+            for task in tasks:
+                if task.task_id in dropped:
+                    partners = [p for e in edges if task.task_id in e for p in e - {task.task_id}]
+                    self.events.emit("waiting", task=task.task_id, partners=sorted(partners))
             tasks = [t for t in tasks if t.task_id not in dropped]
         elif self.policy.batch:
             kept: list[Facts] = []
@@ -243,6 +262,7 @@ class MergeQueue:
         facts = gather(self.repo, self.base_commit, self.candidates)
         self.known = compare(self.repo, facts)
         analysed = time.perf_counter()
+        self._describe(facts)
         self._process(facts)
         # A task held for a partner that never landed gets its turn.
         while True:
@@ -253,7 +273,7 @@ class MergeQueue:
                 break
             self._process(free)
         for task in waiting:
-            self.reasons[task.task_id] = self._held_by_prediction(task)
+            self._hold(task, self._held_by_prediction(task))
         return RunReport(
             repo=str(self.repo),
             base=self.base,
@@ -267,6 +287,27 @@ class MergeQueue:
             analysis_seconds=analysed - started,
             seconds=time.perf_counter() - started,
         )
+
+    def _describe(self, facts: list[Facts]) -> None:
+        """Record what each task changed and what the comparison found."""
+        if not self.events.enabled:
+            return
+        for task in facts:
+            fork = gitutil.merge_base(self.repo, self.base_commit, task.commit)
+            self.events.emit(
+                "change",
+                task=task.task_id,
+                commit=task.commit,
+                files=task.change.files,
+                symbols=sorted(task.symbols.refs()),
+                diff=shown_diff(self.repo, fork, task.commit),
+            )
+        for pair in self.known.conflicts:
+            for conflict in self.known.conflicts[pair]:
+                holds = conflict in self._blocking(*pair)
+                self.events.emit("conflict", holds=holds, **conflict.to_dict())
+        for pair, reasons in self.known.suspicions.items():
+            self.events.emit("suspicion", pair=sorted(pair), details=reasons)
 
     def _outcome(self, task: Facts) -> TaskOutcome:
         commits = {t.task_id: commit for t, commit in self.landed}

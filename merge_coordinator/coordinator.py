@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
 from typing import Concatenate
@@ -14,6 +15,7 @@ from typing import Concatenate
 from merge_coordinator import gitutil
 from merge_coordinator.agents import Agent, AgentError, AgentResult
 from merge_coordinator.conflicts import SuiteRunner
+from merge_coordinator.events import EventLog, record
 from merge_coordinator.planner import Candidate, Policy
 from merge_coordinator.queue import MergeQueue
 from merge_coordinator.report import RunReport
@@ -24,28 +26,48 @@ from merge_coordinator.splitter import (
     remove_worktree,
     worktree_root,
 )
-from merge_coordinator.tasks import TaskSet
+from merge_coordinator.tasks import Task, TaskSet
+
+
+def describe_error(exc: Exception) -> str:
+    known = isinstance(exc, AgentError | gitutil.GitError)
+    return str(exc) if known else f"{type(exc).__name__}: {exc}"
 
 
 def run_agents(
-    repo: Path, taskset: TaskSet, agent: Agent, assignments: list[Assignment], jobs: int = 4
+    repo: Path,
+    taskset: TaskSet,
+    agent: Agent,
+    assignments: list[Assignment],
+    jobs: int = 4,
+    events: EventLog | None = None,
 ) -> tuple[list[AgentResult], dict[str, str]]:
     """Run up to ``jobs`` agents at once; return results and the errors of tasks that failed.
 
     Each agent writes only to its own worktree and branch, so they need no locking.
     """
     by_id = {a.task_id: a for a in assignments}
+    events = events or EventLog()
+
+    def one(task: Task) -> AgentResult:
+        events.emit("agent_started", task=task.id)
+        try:
+            result = agent.run(task, by_id[task.id], repo)
+        except Exception as exc:
+            events.emit("agent_failed", task=task.id, error=describe_error(exc))
+            raise
+        events.emit("agent_finished", task=task.id, commit=result.commit, notes=result.notes)
+        return result
+
     results: list[AgentResult] = []
     errors: dict[str, str] = {}
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futures = {t.id: pool.submit(agent.run, t, by_id[t.id], repo) for t in taskset.tasks}
+        futures = {t.id: pool.submit(one, t) for t in taskset.tasks}
         for task_id, future in futures.items():
             try:
                 results.append(future.result())
-            except (AgentError, gitutil.GitError) as exc:
-                errors[task_id] = str(exc)
             except Exception as exc:  # one broken agent must not lose the work of the others
-                errors[task_id] = f"{type(exc).__name__}: {exc}"
+                errors[task_id] = describe_error(exc)
     return results, errors
 
 
@@ -71,19 +93,26 @@ def only_one(repo: Path) -> Iterator[None]:
         yield
 
 
-def _locked[**P](function: Callable[Concatenate[Path, P], RunReport]):
-    """Run a function that takes a repository while holding the lock on it."""
+def _recorded(command: str):
+    """Hold the repository and record events while a function runs. It gets both."""
 
-    @wraps(function)
-    def wrapper(repo: Path, *args: P.args, **kwargs: P.kwargs) -> RunReport:
-        repo = gitutil.toplevel(repo)
-        with only_one(repo):
-            return function(repo, *args, **kwargs)
+    def decorate[**P](function: Callable[Concatenate[Path, EventLog, P], RunReport]):
+        @wraps(function)
+        def wrapper(repo: Path, *args: P.args, **kwargs: P.kwargs) -> RunReport:
+            repo = gitutil.toplevel(repo)
+            with only_one(repo), record(repo, command) as events:
+                report = function(repo, events, *args, **kwargs)
+                events.emit("run_finished", **report.to_dict())
+                return report
 
-    return wrapper
+        return wrapper
+
+    return decorate
 
 
-def _tested_runner(repo: Path, base: str, command: str, timeout: float, reruns: int) -> SuiteRunner:
+def _tested_runner(
+    repo: Path, events: EventLog, base: str, command: str, timeout: float, reruns: int
+) -> SuiteRunner:
     """A runner whose test command is known to pass on the base.
 
     A suite that is already red cannot tell a good merge from a bad one.
@@ -91,15 +120,36 @@ def _tested_runner(repo: Path, base: str, command: str, timeout: float, reruns: 
     worktree = worktree_root(repo) / "_integration"
     remove_worktree(repo, worktree)  # a run that was killed may have left it half written
     runner = SuiteRunner(repo, worktree, command, timeout, reruns)
-    baseline = runner.run(gitutil.rev_parse(repo, base))
+    runner.events = events
+    baseline = runner.run(gitutil.rev_parse(repo, base), "base")
     if not baseline.passed and not runner.confirm(baseline).passed:
         raise ValueError(f"tests fail on {base} already:\n{baseline.output_tail}")
     return runner
 
 
-@_locked
+def _setting(
+    repo: Path, command: str, base: str, integration: str, policy: Policy, note: str
+) -> dict:
+    return {
+        "command": command,
+        "repo": str(repo),
+        "base": base,
+        "base_commit": gitutil.rev_parse(repo, base),
+        "integration_branch": integration,
+        "on_structural": "hold" if policy.structural else "merge",
+        "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "note": note,
+    }
+
+
+def _subject(repo: Path, branch: str) -> str:
+    return gitutil.git(repo, "log", "-1", "--format=%s", branch).strip()
+
+
+@_recorded("run")
 def coordinate(
     repo: Path,
+    events: EventLog,
     taskset: TaskSet,
     agent: Agent,
     *,
@@ -109,14 +159,30 @@ def coordinate(
     keep_worktrees: bool = True,
     test_timeout: float = 600.0,
     reruns: int = 2,
+    note: str = "",
 ) -> RunReport:
     """Split, run agents in their worktrees, then merge through the test gate."""
     started = time.perf_counter()
+    policy = policy or Policy()
+    events.emit(
+        "run_started",
+        **_setting(repo, "run", taskset.base, taskset.integration_branch, policy, note),
+        test_command=taskset.test_command,
+        agent=getattr(agent, "model", agent.name),
+        jobs=jobs,
+        tasks=[
+            {"id": t.id, "description": t.description, "branch": t.branch} for t in taskset.tasks
+        ],
+    )
     # Before the agents: their calls cost money.
-    runner = _tested_runner(repo, taskset.base, taskset.test_command, test_timeout, reruns)
+    runner = _tested_runner(repo, events, taskset.base, taskset.test_command, test_timeout, reruns)
     assignments = assign(repo, taskset, reset=reset)
     agents_started = time.perf_counter()
-    results, errors = run_agents(repo, taskset, agent, assignments, jobs)
+    if hasattr(agent, "on_problem"):
+        agent.on_problem = lambda task, attempt, problem: events.emit(
+            "agent_retry", task=task, attempt=attempt, problem=problem
+        )
+    results, errors = run_agents(repo, taskset, agent, assignments, jobs, events)
     agent_seconds = time.perf_counter() - agents_started
     by_id = {a.task_id: a for a in assignments}
     candidates = [
@@ -140,9 +206,10 @@ def coordinate(
     return report
 
 
-@_locked
+@_recorded("merge")
 def merge_branches(
     repo: Path,
+    events: EventLog,
     branches: list[str],
     *,
     base: str = "main",
@@ -153,6 +220,7 @@ def merge_branches(
     keep_worktrees: bool = True,
     test_timeout: float = 600.0,
     reruns: int = 2,
+    note: str = "",
 ) -> RunReport:
     """Merge branches that already exist, whoever wrote them, through the same gate."""
     started = time.perf_counter()
@@ -163,7 +231,14 @@ def merge_branches(
     if gitutil.branch_exists(repo, integration_branch) and not reset:
         raise ValueError(f"branch {integration_branch} already exists; reset to replace it")
     candidates = [Candidate(b, gitutil.rev_parse(repo, b)) for b in branches]
-    runner = _tested_runner(repo, base, test_command, test_timeout, reruns)
+    policy = policy or Policy()
+    events.emit(
+        "run_started",
+        **_setting(repo, "merge", base, integration_branch, policy, note),
+        test_command=test_command,
+        tasks=[{"id": b, "description": _subject(repo, b), "branch": b} for b in branches],
+    )
+    runner = _tested_runner(repo, events, base, test_command, test_timeout, reruns)
     report = MergeQueue(repo, base, integration_branch, candidates, runner, policy).run()
     report.test_runs = runner.runs
     report.seconds = time.perf_counter() - started
