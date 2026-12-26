@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from merge_coordinator import gitutil
+from merge_coordinator import gitutil, queue
 from merge_coordinator.cli import main
 from merge_coordinator.coordinator import merge_branches
-from merge_coordinator.planner import Policy, fewest_to_drop
+from merge_coordinator.planner import Comparison, Policy, fewest_to_drop
+from merge_coordinator.report import Conflict
 from tests.fixture import TEST_COMMAND, make_fixture_repo
 
 # Ten independent modules, so tasks touch different files unless a test says otherwise.
@@ -133,3 +134,21 @@ def test_merge_command_with_branches_from_an_older_base(
     assert main(argv) == 2  # integration exists now
     assert "already exists" in capsys.readouterr().err
     assert main([*argv, "--reset"]) == 0
+
+
+def test_textual_conflict_must_also_exist_on_the_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git can reject two branches as a pair and still accept them after a third.
+
+    Seen with real branches, and hard to rebuild in a few lines, so the pair's conflict is
+    put in by hand: the queue has to ask git again before it holds a task for it.
+    """
+
+    def with_stale_conflict(repo: Path, facts: list) -> Comparison:
+        pair = frozenset(("task/a", "task/b"))
+        return Comparison({pair: [Conflict("textual", "task/b", "task/a", ["m1.py"], "stale")]})
+
+    monkeypatch.setattr(queue, "compare", with_stale_conflict)
+    _, _, status = land(tmp_path, {"a": change(1, "1 + 0"), "b": change(2, "2 + 0")})
+    assert [o.status for o in status.values()] == ["merged", "merged"]
