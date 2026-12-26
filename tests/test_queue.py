@@ -13,8 +13,8 @@ from merge_coordinator.coordinator import coordinate, run_agents
 from merge_coordinator.planner import Policy
 from merge_coordinator.splitter import Assignment
 from merge_coordinator.tasks import Task, TaskSet
-from tests.chat import ChatStub
-from tests.fixture import PLANTED, PLANTED_EDITS, TEST_COMMAND, planted_taskset
+from tests.chat import ChatStub, as_blocks
+from tests.fixture import BASE_FILES, PLANTED, PLANTED_EDITS, TEST_COMMAND, planted_taskset
 from tests.prepared import PreparedAgent
 
 
@@ -130,7 +130,7 @@ def test_cli_run_through_a_chat_endpoint(
     fixture_repo: Path, tmp_path: Path, chat_server: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     ids = ("subtract-comment", "subtract-abs")
-    ChatStub.by_task = {i: json.dumps({"files": PLANTED_EDITS[i]}) for i in ids}
+    ChatStub.by_task = {i: as_blocks(PLANTED_EDITS[i], BASE_FILES) for i in ids}
     tasks = [{"id": t["id"], "description": t["description"]} for t in PLANTED if t["id"] in ids]
     tasks_file = tmp_path / "tasks.json"
     tasks_file.write_text(json.dumps({"test_command": TEST_COMMAND, "tasks": tasks}))
