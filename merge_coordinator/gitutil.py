@@ -13,7 +13,7 @@ class GitError(RuntimeError):
 def git(repo: Path, *args: str, check: bool = True, input_text: str | None = None) -> str:
     """Run ``git -C repo args`` and return stdout. Raise GitError on failure when check."""
     proc = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        ["git", "-c", "core.quotepath=off", "-C", str(repo), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -28,7 +28,7 @@ def git(repo: Path, *args: str, check: bool = True, input_text: str | None = Non
 def git_rc(repo: Path, *args: str) -> tuple[int, str, str]:
     """Run git and return (returncode, stdout, stderr) without raising."""
     proc = subprocess.run(
-        ["git", "-C", str(repo), *args],
+        ["git", "-c", "core.quotepath=off", "-C", str(repo), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",

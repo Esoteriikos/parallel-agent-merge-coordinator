@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.fixture import make_fixture_repo
+from tests.fixture import PLANTED_EDITS, make_fixture_repo
 
 
 @pytest.fixture(scope="session")
@@ -19,3 +19,9 @@ def fixture_repo(fixture_template: Path, tmp_path: Path) -> Path:
     target = tmp_path / "repo"
     shutil.copytree(fixture_template, target)
     return target
+
+
+@pytest.fixture(scope="session")
+def planted_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The fixture with every planted task on its branch. Shared: tests must only read it."""
+    return make_fixture_repo(tmp_path_factory.mktemp("planted") / "repo", PLANTED_EDITS)
