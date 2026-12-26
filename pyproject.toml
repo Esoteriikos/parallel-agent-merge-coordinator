@@ -16,6 +16,10 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.8",
 ]
+# For the test that opens the board in a browser.
+browser = [
+    "playwright>=1.49",
+]
 
 [build-system]
 requires = ["hatchling"]

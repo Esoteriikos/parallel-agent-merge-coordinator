@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+import webbrowser
 from pathlib import Path
 
 from merge_coordinator import __version__
 from merge_coordinator.agents import AgentError, make_agent
+from merge_coordinator.board import make_server
 from merge_coordinator.coordinator import coordinate, drop_task, land_task, merge_branches
 from merge_coordinator.gitutil import GitError
 from merge_coordinator.planner import Policy
@@ -87,6 +89,11 @@ def build_parser() -> argparse.ArgumentParser:
         one = sub.add_parser(name, help=text, description=text)
         one.add_argument("repo", type=Path, help="path inside the target git repository")
         one.add_argument("task", help="task id or branch, as the report names it")
+
+    board = sub.add_parser("board", help="follow a run, or open a finished one, in the browser")
+    board.add_argument("source", type=Path, help="the target repository, or a recorded run file")
+    board.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (default 8765)")
+    board.add_argument("--open", action="store_true", help="open the page in the browser")
     return parser
 
 
@@ -120,6 +127,21 @@ def _execute(args: argparse.Namespace) -> RunReport:
     return coordinate(args.repo, tasks, agent, jobs=args.jobs, **options)
 
 
+def _board(args: argparse.Namespace) -> int:
+    server = make_server(args.source, args.port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"board: {url}  (Ctrl+C to stop)", flush=True)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -127,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 1
     try:
+        if args.command == "board":
+            return _board(args)
         if args.command == "drop":
             restore = drop_task(args.repo, args.task)
             print(f"dropped {args.task}\nto bring it back: {restore}")

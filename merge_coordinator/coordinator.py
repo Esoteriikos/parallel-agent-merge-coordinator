@@ -138,7 +138,7 @@ def _setting(
         "base_commit": gitutil.rev_parse(repo, base),
         "integration_branch": integration,
         "on_structural": "hold" if policy.structural else "merge",
-        "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "started_at": datetime.now(UTC).isoformat(timespec="milliseconds"),
         "note": note,
     }
 
