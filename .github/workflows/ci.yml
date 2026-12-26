@@ -30,3 +30,17 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest --durations=5
+
+  board:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.7.13"
+      - run: uv sync --locked --group browser
+      - run: uv run --group browser playwright install --with-deps chromium-headless-shell
+      - run: uv run --group browser pytest tests/browser
