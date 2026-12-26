@@ -46,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--base-url", help="OpenAI-compatible endpoint; default $OPENAI_BASE_URL")
     run.add_argument("--model", help="model name; default $OPENAI_MODEL")
+    run.add_argument(
+        "--attempts",
+        type=int,
+        default=3,
+        help="tries per task; edits that do not apply and failing tests go back to the model",
+    )
     run.add_argument("--jobs", type=int, default=4, help="agents running at once (default 4)")
     run.add_argument(
         "--reset",
@@ -82,8 +88,15 @@ def _execute(args: argparse.Namespace) -> RunReport:
             integration_branch=args.integration_branch,
             **options,
         )
-    agent = make_agent(args.base_url, args.model)
-    return coordinate(args.repo, TaskSet.load(args.tasks), agent, jobs=args.jobs, **options)
+    tasks = TaskSet.load(args.tasks)
+    agent = make_agent(
+        args.base_url,
+        args.model,
+        attempts=args.attempts,
+        test_command=tasks.test_command,
+        test_timeout=args.test_timeout,
+    )
+    return coordinate(args.repo, tasks, agent, jobs=args.jobs, **options)
 
 
 def main(argv: list[str] | None = None) -> int:
