@@ -1,0 +1,36 @@
+name: live-model
+
+# Runs the tool end to end with a real model served by Ollama on the runner.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Ollama model tag
+        default: qwen2.5-coder:7b
+  pull_request:
+    paths: [scripts/live_run.py, .github/workflows/live-model.yml, merge_coordinator/agents.py]
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      UV_PYTHON: "3.13"
+      MODEL: ${{ inputs.model || 'qwen2.5-coder:7b' }}
+    services:
+      ollama:
+        image: ollama/ollama:latest
+        ports: ["11434:11434"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.7.13"
+      - run: uv sync --locked
+      - run: curl -fsS http://localhost:11434/api/version
+      - run: curl -fsS http://localhost:11434/api/pull -d "{\"model\":\"$MODEL\",\"stream\":false}"
+      - run: >
+          uv run python scripts/live_run.py --base-url http://localhost:11434/v1
+          --model "$MODEL" --out live-run.json
+      - if: always()
+        run: cat live-run.json
