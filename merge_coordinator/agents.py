@@ -80,20 +80,30 @@ def commit_result(task: Task, assignment: Assignment, repo: Path, notes: str) ->
 
 SYSTEM_PROMPT = """You are a coding agent working in a git checkout. You get one task and the
 current contents of the files most likely involved. Do only what the task asks. Keep every other
-line of the files as it is.
+line of the files as it is. If you rename something, change every place that uses it.
 
-Answer with one or more edit blocks. To change a file, copy the lines to replace exactly as they
-are in the file, enough of them to occur only once, then write the new lines:
+Answer only with edit blocks. Each block names a file, copies the lines to replace exactly as
+they are now, and gives the new lines. Copy enough lines that they occur only once in the file.
+For example, to change a greeting and its caller:
 
-FILE: path/to/file.py
+FILE: app/greet.py
 <<<<<<< SEARCH
-old lines
+def greet(name):
+    return "Hi " + name
 =======
-new lines
+def greet(name):
+    return f"Hello, {name}!"
 >>>>>>> REPLACE
 
-To create a file, leave the SEARCH part empty. To delete one, write a line
-`DELETE: path/to/file.py`.
+FILE: app/main.py
+<<<<<<< SEARCH
+print(greet("you"))
+=======
+print(greet("world"))
+>>>>>>> REPLACE
+
+Never send a whole file. To create a new file, leave the SEARCH part empty. To delete one, write
+a line `DELETE: path/to/file.py`.
 """
 
 BLOCK = re.compile(
@@ -132,7 +142,10 @@ def parse_reply(text: str) -> tuple[list[Block], list[str]]:
     outside.append(text[end:])
     deleted = [m.strip() for part in outside for m in DELETE_LINE.findall(part)]
     if not blocks and not deleted:
-        raise AgentError(f"the reply has no edit blocks: {text.strip()[:200]!r}")
+        raise AgentError(
+            "the reply has no edit blocks. Use FILE, <<<<<<< SEARCH, =======, >>>>>>> REPLACE "
+            f"as in the example. It began: {text.strip()[:100]!r}"
+        )
     return blocks, deleted
 
 
@@ -219,7 +232,7 @@ class OpenAICompatibleAgent:
             content = path.read_text(encoding="utf-8", errors="replace")
             if len(content) > self.max_file_chars:
                 content = content[: self.max_file_chars] + "\n... (truncated)\n"
-            parts.append(f"\nFILE: {rel}\n```\n{content}```")
+            parts.append(f"\nCurrent contents of {rel}:\n\n{content}")
         return [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": "\n".join(parts)},
