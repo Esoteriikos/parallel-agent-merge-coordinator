@@ -12,11 +12,13 @@ build/
 node_modules/
 *.log
 results/raw/
-data/
-models/
+/data/
+/models/
 *.pt
 *.safetensors
 *.gguf
 .DS_Store
 Thumbs.db
 .mergecoord/
+/PLAN.md
+/.scratch/
