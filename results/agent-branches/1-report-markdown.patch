@@ -1,0 +1,121 @@
+diff --git a/merge_coordinator/report.py b/merge_coordinator/report.py
+index 0268f97..abfb73f 100644
+--- a/merge_coordinator/report.py
++++ b/merge_coordinator/report.py
+@@ -7,6 +7,21 @@ from dataclasses import dataclass, field
+ from typing import Any
+ 
+ 
++def _code(text: str) -> str:
++    """Text as a one-line code span, so nothing in it is read as markdown or an @mention."""
++    text = " ".join(text.split())
++    fence = "`"
++    while fence in text:
++        fence += "`"
++    pad = " " if text.startswith("`") or text.endswith("`") else ""
++    return f"{fence}{pad}{text}{pad}{fence}"
++
++
++def _row(*cells: str) -> str:
++    """One table row, with pipes inside cells escaped."""
++    return "| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |"
++
++
+ @dataclass
+ class Conflict:
+     """Why one task cannot land on top of another."""
+@@ -106,6 +121,31 @@ class RunReport:
+     def to_json(self) -> str:
+         return json.dumps(self.to_dict(), indent=2)
+ 
++    def to_markdown(self) -> str:
++        """GitHub-flavoured markdown to paste into a pull request."""
++        total = len(self.outcomes) + len(self.agent_errors)
++        lines = [
++            f"Merged {len(self.merged)} of {total} tasks into {_code(self.integration_branch)}; "
++            f"{len(self.held)} held, {len(self.agent_errors)} failed.",
++            "",
++            _row("Task", "Status", "Files changed"),
++            _row("---", "---", "---"),
++        ]
++        for o in self.outcomes:
++            files = ", ".join(_code(f) for f in o.changed_files) or "(no files)"
++            lines.append(_row(_code(o.task_id), o.status, files))
++        for task_id, error in self.agent_errors.items():
++            lines.append(_row(_code(task_id), f"failed: {_code(error)}", "(no files)"))
++        bullets = []
++        for o in self.outcomes:
++            for c in o.conflicts:
++                with_whom = f" with {_code(c.partner)}" if c.partner else ""
++                detail = f": {_code(c.details[0])}" if c.details else ""
++                bullets.append(f"- {_code(o.task_id)}: {c.kind} conflict{with_whom}{detail}")
++        if bullets:
++            lines += ["", *bullets]
++        return "\n".join(lines)
++
+     def render(self) -> str:
+         lines = [
+             f"repo: {self.repo}",
+diff --git a/tests/test_report_markdown.py b/tests/test_report_markdown.py
+new file mode 100644
+index 0000000..dda4b37
+--- /dev/null
++++ b/tests/test_report_markdown.py
+@@ -0,0 +1,57 @@
++"""RunReport.to_markdown, built by hand."""
++
++from merge_coordinator.report import Conflict, RunReport, TaskOutcome
++
++
++def _outcome(
++    task_id: str, status: str, files: list[str], conflicts: list[Conflict] | None = None
++) -> TaskOutcome:
++    return TaskOutcome(task_id, status, "c" * 40, files, [], [], [], conflicts or [])
++
++
++def _report(**kwargs) -> RunReport:
++    return RunReport("repo", "main", "a" * 40, "integration", "b" * 40, "pytest", **kwargs)
++
++
++def test_summary_table_and_conflicts() -> None:
++    conflict = Conflict("textual", "two", "one", ["a.py", "b.py"], "both edit a.py")
++    report = _report(
++        outcomes=[
++            _outcome("one", "merged", ["a.py", "b.py"]),
++            _outcome("two", "held", ["a.py"], [conflict]),
++        ],
++        agent_errors={"three": "timed out"},
++    )
++    assert report.to_markdown().splitlines() == [
++        "Merged 1 of 3 tasks into `integration`; 1 held, 1 failed.",
++        "",
++        "| Task | Status | Files changed |",
++        "| --- | --- | --- |",
++        "| `one` | merged | `a.py`, `b.py` |",
++        "| `two` | held | `a.py` |",
++        "| `three` | failed: `timed out` | (no files) |",
++        "",
++        "- `two`: textual conflict with `one`: `a.py`",
++    ]
++
++
++def test_no_conflicts_means_no_bullets() -> None:
++    text = _report(outcomes=[_outcome("one", "merged", [])]).to_markdown()
++    assert text.endswith("| `one` | merged | (no files) |")
++
++
++def test_conflict_without_partner_or_details() -> None:
++    conflict = Conflict("self", "one", None)
++    text = _report(outcomes=[_outcome("one", "held", [], [conflict])]).to_markdown()
++    assert text.endswith("\n- `one`: self conflict")
++
++
++def test_awkward_text_cannot_break_the_layout() -> None:
++    conflict = Conflict("behavioural", "one", None, ["@fixture `x` failed\nsecond line"])
++    report = _report(
++        outcomes=[_outcome("one", "held", [], [conflict])],
++        agent_errors={"two": "bad | pipe\nnewline"},
++    )
++    text = report.to_markdown()
++    assert "| `two` | failed: `bad \\| pipe newline` | (no files) |" in text
++    assert text.endswith("behavioural conflict: ``@fixture `x` failed second line``")

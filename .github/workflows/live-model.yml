@@ -10,6 +10,11 @@ on:
   pull_request:
     paths: [scripts/live_run.py, .github/workflows/live-model.yml, merge_coordinator/agents.py]
 
+# A new push replaces the runs of the one before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   run:
     runs-on: ubuntu-latest

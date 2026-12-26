@@ -343,6 +343,62 @@ PAIRS = [
         ),
         "assert labels.net_label([(1, 2)]) == '2.00 EUR'",
     ),
+    Pair(
+        "new-argument-and-untested-caller",
+        UNTESTED,
+        True,
+        {
+            **shop(
+                (
+                    "def shipping_cost(weight, express=False)",
+                    "def shipping_cost(weight, *, express)",
+                ),
+            ),
+            **labels(("shop.shipping_cost(weight)", "shop.shipping_cost(weight, express=False)")),
+            "tests/test_shop.py": TESTS.replace(
+                "shipping_cost(1)", "shipping_cost(1, express=False)"
+            ),
+        },
+        shop(
+            (
+                "def retry_delay(attempt):",
+                "def cheapest(weights):\n    return min(shipping_cost(w) for w in weights)\n\n\n"
+                "def retry_delay(attempt):",
+            )
+        ),
+        "assert shop.cheapest([1, 9]) == 4",
+    ),
+    Pair(
+        "tidied-import-now-needed",
+        UNTESTED,
+        True,
+        labels(
+            ("import shop\n", "from shop import shipping_cost\n"),
+            ("shop.shipping_cost", "shipping_cost"),
+        ),
+        labels(
+            (
+                '    return f"{amount:.2f} EUR"\n',
+                '    return f"{amount:.2f} EUR"\n\n\ndef tax_label(amount):\n'
+                "    return price_label(shop.tax(amount))\n",
+            )
+        ),
+        "assert labels.tax_label(10) == '2.00 EUR'",
+    ),
+    Pair(
+        "seconds-to-milliseconds",
+        UNTESTED,
+        True,
+        shop(("    base = 1\n", "    base = 1000  # milliseconds\n")),
+        labels(
+            (
+                END_OF_LABELS,
+                END_OF_LABELS + "\n\ndef retry_label(attempt):\n"
+                '    return f"retrying in {shop.retry_delay(attempt)} s"\n',
+            )
+        ),
+        "assert labels.retry_label(1) == 'retrying in 2 s'",
+    ),
     # Fine together.
     Pair(
         "different-files",
@@ -399,5 +455,47 @@ PAIRS = [
         shop(("    ranked = sorted(", "    limit = max(limit, 0)\n    ranked = sorted(")),
         shop(("    return names\n", "    return tuple(names)\n")),
         "assert shop.top_sellers({'a': 1, 'b': 2}, -1) == ()",
+    ),
+    Pair(
+        "rename-keeps-old-name",
+        COMPATIBLE,
+        False,
+        shop(
+            ("def subtotal(", "def net_total("),
+            ("net = subtotal(", "net = net_total("),
+            (
+                "def tax(amount)",
+                "subtotal = net_total  # the old name still works\n\n\ndef tax(amount)",
+            ),
+        ),
+        labels(
+            (
+                END_OF_LABELS,
+                END_OF_LABELS + "\n\ndef net_label(items):\n"
+                "    return price_label(shop.subtotal(items))\n",
+            )
+        ),
+        "assert labels.net_label([(1, 2)]) == '2.00 EUR'",
+    ),
+    Pair(
+        "faster-body-and-new-caller",
+        COMPATIBLE,
+        False,
+        shop(
+            (
+                "    amount = 0\n    for price, quantity in items:\n"
+                "        amount += price * quantity\n"
+                "    return amount\n",
+                "    return sum(price * quantity for price, quantity in items)\n",
+            )
+        ),
+        labels(
+            (
+                END_OF_LABELS,
+                END_OF_LABELS + "\n\ndef net_label(items):\n"
+                "    return price_label(shop.subtotal(items))\n",
+            )
+        ),
+        "assert labels.net_label([(1, 2)]) == '2.00 EUR'",
     ),
 ]

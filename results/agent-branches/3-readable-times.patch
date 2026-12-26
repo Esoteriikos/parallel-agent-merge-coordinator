@@ -1,0 +1,76 @@
+diff --git a/merge_coordinator/report.py b/merge_coordinator/report.py
+index 0268f97..fa64c2b 100644
+--- a/merge_coordinator/report.py
++++ b/merge_coordinator/report.py
+@@ -7,6 +7,17 @@ from dataclasses import dataclass, field
+ from typing import Any
+ 
+ 
++def format_duration(seconds: float) -> str:
++    """Format a run time as "12.3s", "3m 20s" or "1h 10m"."""
++    if round(seconds, 1) < 60:
++        return f"{seconds:.1f}s"
++    whole = round(seconds)
++    if whole < 3600:
++        return f"{whole // 60}m {whole % 60}s"
++    minutes = round(seconds / 60)
++    return f"{minutes // 60}h {minutes % 60}m"
++
++
+ @dataclass
+ class Conflict:
+     """Why one task cannot land on top of another."""
+@@ -135,6 +146,8 @@ class RunReport:
+         lines.append(
+             f"merged {len(self.merged)} of {total} tasks into "
+             f"{self.integration_branch} ({self.integration_commit[:10]}); "
+-            f"{len(self.held)} held; {self.test_runs} test runs; {self.seconds:.1f}s"
++            f"{len(self.held)} held; {self.test_runs} test runs; "
++            f"{format_duration(self.seconds)} "
++            f"({format_duration(self.analysis_seconds)} analysis)"
+         )
+         return "\n".join(lines)
+diff --git a/tests/test_report_times.py b/tests/test_report_times.py
+new file mode 100644
+index 0000000..105c4ef
+--- /dev/null
++++ b/tests/test_report_times.py
+@@ -0,0 +1,38 @@
++"""Run times in the printed report."""
++
++from __future__ import annotations
++
++import pytest
++
++from merge_coordinator.report import RunReport, format_duration
++
++
++@pytest.mark.parametrize(
++    ("seconds", "expected"),
++    [
++        (0.0, "0.0s"),
++        (12.34, "12.3s"),
++        (59.94, "59.9s"),
++        (59.96, "1m 0s"),
++        (200.0, "3m 20s"),
++        (3599.4, "59m 59s"),
++        (3599.6, "1h 0m"),
++        (4210.3, "1h 10m"),
++    ],
++)
++def test_format_duration(seconds: float, expected: str) -> None:
++    assert format_duration(seconds) == expected
++
++
++def test_render_shows_total_and_analysis_time() -> None:
++    report = RunReport(
++        repo="demo",
++        base="main",
++        base_commit="a" * 40,
++        integration_branch="integration",
++        integration_commit="b" * 40,
++        test_command="pytest",
++        analysis_seconds=200.0,
++        seconds=4210.3,
++    )
++    assert report.render().splitlines()[-1].endswith("1h 10m (3m 20s analysis)")
