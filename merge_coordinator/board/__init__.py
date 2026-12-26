@@ -32,6 +32,8 @@ class Runs:
     def __init__(self, source: Path) -> None:
         self.file = source if source.is_file() else None
         self.directory = None if self.file else runs_dir(gitutil.toplevel(source))
+        # Commands on the page name the repository the way it was named to start the board.
+        self.repo = "" if self.file else str(source)
 
     def paths(self) -> dict[str, Path]:
         """Run id to file, latest first."""
@@ -96,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
                 name, kind = PAGES[url.path]
                 self._send(200, kind, files(__package__).joinpath(name).read_bytes())
             elif url.path == "/api/runs":
-                self._json({"runs": self.runs.list(), "command": self.tool})
+                self._json({"runs": self.runs.list(), "command": self.tool, "repo": self.runs.repo})
             elif url.path == "/api/run":
                 self._run(parse_qs(url.query))
             else:

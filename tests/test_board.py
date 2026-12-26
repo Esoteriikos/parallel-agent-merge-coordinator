@@ -53,7 +53,11 @@ def test_serves_only_this_machine_and_only_reads(tmp_path: Path) -> None:
         assert request("/", method="POST")[0] == 501
         assert request("/../pyproject.toml")[0] == 404
         assert request("/api/run?id=../../config")[0] == 404
-        assert json.loads(request("/api/runs")[2]) == {"runs": [], "command": "mergecoord"}
+        assert json.loads(request("/api/runs")[2]) == {
+            "runs": [],
+            "command": "mergecoord",
+            "repo": str(repo),
+        }
 
 
 def test_reading_goes_on_where_it_stopped(tmp_path: Path) -> None:

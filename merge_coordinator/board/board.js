@@ -17,7 +17,7 @@ const EXPLAIN = {
 };
 
 const view = { run: "", pair: "", task: "", q: "", state: "", sort: "order", down: "" };
-let runs = [], command = "mergecoord", model = null, position = 0, runState = "", following = "";
+let runs = [], command = "mergecoord", repo = "", model = null, position = 0, runState = "", following = "";
 let showAll = false, problem = "";
 
 // --- small helpers ---
@@ -393,7 +393,7 @@ function nextSteps(task) {
   if (task.state !== "held" && task.state !== "failed") return null;
   const kinds = task.conflicts.map((c) => c.kind);
   const repair = kinds.some((k) => k !== "structural");
-  const run = (verb) => `${command} ${verb} ${quoted(model.started.repo)} ${quoted(task.id)}`;
+  const run = (verb) => `${command} ${verb} ${quoted(repo || model.started.repo)} ${quoted(task.id)}`;
   const line = (label, text) => [el("span", {}, label), el("code", { tabIndex: 0 }, text),
     el("button", { type: "button", "data-key": `copy-${text}`, "aria-label": `Copy: ${text}`, onclick: (e) => copy(text, e.currentTarget) }, "Copy")];
   return el("div", { class: "next" },
@@ -490,7 +490,7 @@ async function poll() {
   try {
     const listed = await ask("/api/runs");
     if (mine !== turn) return;
-    ({ runs, command } = listed);
+    ({ runs, command, repo } = listed);
     const wanted = view.run && runs.some((r) => r.id === view.run) ? view.run : runs[0]?.id || "";
     if (wanted !== following) { following = wanted; model = newModel(); position = 0; runState = ""; showAll = false; }
     problem = view.run && !runs.some((r) => r.id === view.run) && runs.length ? `Run ${view.run} is not here. Showing the latest.` : "";
