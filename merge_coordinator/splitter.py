@@ -101,11 +101,22 @@ def predict(task: Task, index: SymbolIndex) -> tuple[list[str], list[str]]:
     return sorted(files), sorted(symbols)
 
 
-def assign(repo: Path, taskset: TaskSet, *, reset: bool = True) -> list[Assignment]:
-    """Create one worktree and branch per task from the base branch; predict their footprint."""
+def assign(repo: Path, taskset: TaskSet, *, reset: bool = False) -> list[Assignment]:
+    """Create one worktree and branch per task from the base branch; predict their footprint.
+
+    Branches left by an earlier run, or made by someone else, hold work: they are replaced
+    only when ``reset`` is set.
+    """
     repo = gitutil.toplevel(repo)
     exclude_state_dir(repo)
     base_commit = gitutil.rev_parse(repo, taskset.base)
+    if not reset:
+        branches = [*(t.branch for t in taskset.tasks), taskset.integration_branch]
+        taken = [b for b in branches if gitutil.branch_exists(repo, b)]
+        if taken:
+            raise ValueError(f"branches already exist: {', '.join(taken)}; reset to replace them")
+    elif taskset.integration_branch == taskset.base:
+        raise ValueError("the integration branch must differ from the base branch")
     index = SymbolIndex(repo, base_commit)
     root = worktree_root(repo)
     root.mkdir(parents=True, exist_ok=True)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from merge_coordinator import gitutil
+from merge_coordinator import conflicts, gitutil
 from merge_coordinator.conflicts import (
     ChangedSymbols,
     SuiteRunner,
@@ -123,3 +123,16 @@ def test_timeout_kills_the_command_and_its_children(tmp_path: Path) -> None:
     assert "timed out after 3s" in output and "go" in output
     time.sleep(4)
     assert not (tmp_path / "survived").exists()
+
+
+def test_failure_lines_name_the_error() -> None:
+    def lines(output: str) -> list[str]:
+        return conflicts.TestRun("c", False, 1, 0.0, output).failure_lines()
+
+    unittest_output = (
+        "Traceback\n  File x\nImportError: no name 'total'\n\nRan 1 test\n\nFAILED (errors=1)"
+    )
+    assert lines(unittest_output) == ["ImportError: no name 'total'"]
+    pytest_output = "E       AssertionError: 1 != 2\nFAILED tests/test_a.py::test_a - Ass..."
+    assert len(lines(pytest_output)) == 2
+    assert lines("make: *** [test] Broken") == ["make: *** [test] Broken"]

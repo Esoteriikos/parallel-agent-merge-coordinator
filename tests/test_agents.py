@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -16,6 +14,7 @@ from merge_coordinator.agents import (
 )
 from merge_coordinator.splitter import assign
 from merge_coordinator.tasks import Task, TaskSet
+from tests.chat import ChatStub
 from tests.prepared import PreparedAgent
 
 
@@ -47,36 +46,6 @@ def test_reply_without_edits_is_an_error(fixture_repo: Path, chat_server: str) -
     [assignment] = assign(fixture_repo, TaskSet([task]))
     with pytest.raises(AgentError, match="nothing to do"):
         OpenAICompatibleAgent(chat_server, "m").run(task, assignment, fixture_repo)
-
-
-class ChatStub(BaseHTTPRequestHandler):
-    """Records the request and replies with a canned chat completion."""
-
-    requests: list[dict] = []
-    reply = ""
-
-    def do_POST(self) -> None:  # noqa: N802 (http.server API)
-        length = int(self.headers["Content-Length"])
-        ChatStub.requests.append(json.loads(self.rfile.read(length)))
-        assert self.path == "/v1/chat/completions"
-        body = json.dumps({"choices": [{"message": {"content": ChatStub.reply}}]}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args) -> None:
-        pass
-
-
-@pytest.fixture
-def chat_server():
-    ChatStub.requests = []
-    server = HTTPServer(("127.0.0.1", 0), ChatStub)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}/v1"
-    server.shutdown()
 
 
 def test_openai_agent_sends_context_and_applies_reply(fixture_repo: Path, chat_server: str) -> None:

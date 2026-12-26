@@ -41,6 +41,10 @@ def rev_parse(repo: Path, ref: str) -> str:
     return git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
 
 
+def branch_exists(repo: Path, branch: str) -> bool:
+    return git_rc(repo, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}")[0] == 0
+
+
 def toplevel(path: Path) -> Path:
     return Path(git(path, "rev-parse", "--show-toplevel").strip())
 

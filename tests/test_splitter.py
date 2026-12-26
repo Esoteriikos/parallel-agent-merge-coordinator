@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from merge_coordinator import gitutil
 from merge_coordinator.splitter import SymbolIndex, assign, predict
 from merge_coordinator.tasks import Task, TaskSet
@@ -41,5 +43,17 @@ def test_assign_creates_one_worktree_per_task(fixture_repo: Path) -> None:
     assert assignments[1].expected_files == ["report.py"]
     # The state directory is excluded, so the target repo stays clean.
     assert gitutil.git(fixture_repo, "status", "--porcelain").strip() == ""
-    # Running again resets the worktrees instead of failing.
-    assign(fixture_repo, taskset)
+
+
+def test_existing_branches_are_kept_unless_reset(fixture_repo: Path) -> None:
+    taskset = TaskSet([Task("a", "touch calc.py")])
+    [first] = assign(fixture_repo, taskset)
+    (first.worktree / "work.txt").write_text("done", encoding="utf-8")
+    commit = gitutil.commit_all(first.worktree, "work")
+    with pytest.raises(ValueError, match="task/a"):
+        assign(fixture_repo, taskset)
+    assert gitutil.rev_parse(fixture_repo, "task/a") == commit
+    assign(fixture_repo, taskset, reset=True)
+    assert gitutil.rev_parse(fixture_repo, "task/a") == gitutil.rev_parse(fixture_repo, "main")
+    with pytest.raises(ValueError, match="must differ"):
+        assign(fixture_repo, TaskSet(taskset.tasks, integration_branch="main"), reset=True)
