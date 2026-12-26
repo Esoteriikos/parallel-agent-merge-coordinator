@@ -137,3 +137,16 @@ def test_failure_lines_name_the_error() -> None:
     pytest_output = "E       AssertionError: 1 != 2\nFAILED tests/test_a.py::test_a - Ass..."
     assert len(lines(pytest_output)) == 2
     assert lines("make: *** [test] Broken") == ["make: *** [test] Broken"]
+
+
+def test_output_names_files_in_the_spellings_test_runners_use() -> None:
+    def names(output: str, path: str) -> bool:
+        return conflicts.TestRun("c", False, 1, 0.0, output).names_any([path])
+
+    assert names("FAILED tests/test_net.py::test_a - Assert", "tests/test_net.py")
+    assert names("ERROR: test_a (tests.test_net.NetTest.test_a)", "tests/test_net.py")
+    assert names('File "C:\\tmp\\work\\pkg\\core.py", line 3', "pkg/core.py")
+    assert names("FAIL: test_checks (path='t5.txt')", "checks/t5.txt")
+    assert not names("FAILED tests/test_network.py::test_a", "tests/test_net.py")
+    assert not names("FAILED tests/my_core.py::test_a", "pkg/core.py")
+    assert not names('File "x/other/__init__.py"', "pkg/__init__.py")

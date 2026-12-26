@@ -97,30 +97,61 @@ class MergeQueue:
             return
         run = self.runner.run(placed[-1][1])
         if run.passed:
-            self.tip = placed[-1][1]
-            self.landed += placed
-            self._set_branch(self.tip)
-        elif len(placed) == 1:
+            self._advance(placed)
+            return
+        if len(placed) == 1:
             self.reasons[placed[0][0].task_id] = self._diagnose(placed[0][0], run)
+            return
+        tasks = [task for task, _ in placed]
+        apart = self._set_apart(tasks, run)
+        if apart:
+            self._land([t for t in tasks if t.task_id not in apart])
+            self._land([t for t in tasks if t.task_id in apart])
+        elif self.policy.search:
+            self._search(placed, run)
         else:
-            for part in self._split([task for task, _ in placed]):
-                self._land(part)
+            middle = len(tasks) // 2
+            self._land(tasks[:middle])
+            self._land(tasks[middle:])
 
-    def _split(self, group: list[Facts]) -> tuple[list[Facts], list[Facts]]:
-        """Two smaller groups. Separate the pairs that depend on each other if there are any."""
+    def _advance(self, placed: list[tuple[Facts, str]]) -> None:
+        """Move the branch to the last of these commits, which must have passed the tests."""
+        self.tip = placed[-1][1]
+        self.landed += placed
+        self._set_branch(self.tip)
+
+    def _set_apart(self, group: list[Facts], failed: TestRun) -> set[str]:
+        """Some but not all of a failed group: the ones most likely to be responsible."""
+        ids = [t.task_id for t in group]
+        if self.policy.output:
+            named = {t.task_id for t in group if failed.names_any(t.change.files)}
+            if 0 < len(named) < len(ids):
+                return named
         if self.policy.suspects:
-            ids = [t.task_id for t in group]
-            apart = set(fewest_to_drop(ids, self.known.suspicions))
-            if apart:
-                return (
-                    [t for t in group if t.task_id not in apart],
-                    [t for t in group if t.task_id in apart],
-                )
-        middle = len(group) // 2
-        return group[:middle], group[middle:]
+            return set(fewest_to_drop(ids, self.known.suspicions))
+        return set()
+
+    def _search(self, placed: list[tuple[Facts, str]], failed: TestRun) -> None:
+        """Find the first task that turns the tests red, land those before it, go on after."""
+        passes, fails, evidence = 0, len(placed), failed
+        while fails - passes > 1:
+            middle = (passes + fails) // 2
+            run = self.runner.run(placed[middle - 1][1])
+            if run.passed:
+                passes = middle
+            else:
+                fails, evidence = middle, run
+        if passes:
+            self._advance(placed[:passes])
+        culprit = placed[passes][0]
+        self.reasons[culprit.task_id] = self._diagnose(culprit, evidence)
+        self._land([task for task, _ in placed[fails:]])
 
     def _diagnose(self, task: Facts, failed: TestRun) -> list[Conflict]:
         """Say why a task that merges cleanly fails the tests on top of the landed ones."""
+        if not self.policy.explain:
+            why = "the merged tree fails the tests"
+            return [Conflict("behavioural", task.task_id, None, failed.failure_lines(), why)]
         alone = self._merge(self.base_commit, task)
         solo = self.runner.run(alone or task.commit)
         if not solo.passed:

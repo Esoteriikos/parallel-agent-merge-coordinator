@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from merge_coordinator import gitutil
 from merge_coordinator.scan import is_python, owners_of_range, scan_source
@@ -200,6 +200,19 @@ class TestRun:
     returncode: int
     seconds: float
     output_tail: str
+
+    def names_any(self, paths: list[str]) -> bool:
+        """Whether the output mentions one of these files, as a path, file or test module."""
+        for path in paths:
+            file = PurePosixPath(path)
+            module = ".".join(file.with_suffix("").parts)
+            spellings = {path, path.replace("/", os.sep), module}
+            if file.name not in ("__init__.py", "conftest.py"):
+                spellings.add(file.name)
+            pattern = "|".join(re.escape(s) for s in spellings)
+            if re.search(rf"(?<![\w.])(?:[\w.\\/:-]*[\\/])?(?:{pattern})(?!\w)", self.output_tail):
+                return True
+        return False
 
     def failure_lines(self, limit: int = 5) -> list[str]:
         """The lines that name an error, or the end of the output if none do."""

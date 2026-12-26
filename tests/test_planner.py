@@ -68,36 +68,45 @@ def test_independent_tasks_land_in_one_run(tmp_path: Path) -> None:
     assert gitutil.rev_parse(repo, "integration") == report.integration_commit
 
 
-def test_a_dependent_pair_is_tried_first_when_a_batch_fails(tmp_path: Path) -> None:
-    """t5 calls f0, which t0 changed: the only suspicion among six tasks."""
+@pytest.mark.parametrize(
+    ("policy", "most_runs"),
+    [
+        # base, batch, the rest without t5, t5 on top, t5 alone, t5 with its suspect
+        (Policy(), 6),
+        (Policy(output=False), 6),
+        (Policy(output=False, suspects=False), 10),
+        (Policy(output=False, suspects=False, search=False), 12),
+    ],
+    ids=["output", "suspects", "search", "halves"],
+)
+def test_every_way_of_splitting_finds_the_pair(
+    tmp_path: Path, policy: Policy, most_runs: int
+) -> None:
+    """t5 calls f0, which t0 changed: the only two tasks of six that disagree."""
     branches: dict = {f"t{i}": change(i, f"{i} + 0") for i in range(5)}
     branches["t0"] = change(0, "-1")
     branches["t5"] = {
         "m9.py": "import m0\n\n\ndef f9():\n    return m0.f0()\n",
         **check("t5", "import m9; assert m9.f9() == 0"),
     }
-    (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    _, planned, status = land(tmp_path / "a", branches)
-    held = [o for o in status.values() if o.status == "held"]
-    assert [o.task_id for o in held] == ["task/t5"]
-    [conflict] = held[0].conflicts
+    _, report, status = land(tmp_path, branches, policy)
+    assert [name for name, o in status.items() if o.status == "held"] == ["t5"]
+    [conflict] = status["t5"].conflicts
     assert (conflict.kind, conflict.partner) == ("behavioural", "task/t0")
     assert any("AssertionError" in line for line in conflict.details)
-    _, halves, status = land(tmp_path / "b", branches, Policy(suspects=False))
-    assert [o.task_id for o in status.values() if o.status == "held"] == ["task/t5"]
-    assert status["t5"].conflicts[0].partner == "task/t0"  # found by search instead
-    assert planned.test_runs < halves.test_runs
+    assert report.test_runs <= most_runs
 
 
-def test_a_conflict_nothing_predicts_is_found_by_splitting(tmp_path: Path) -> None:
-    """The check reads a file, so no name links the two tasks."""
+def test_a_conflict_nothing_predicts_is_found_by_search(tmp_path: Path) -> None:
+    """The check reads a file and its output names nobody: no hint links the two tasks."""
     branches: dict = {f"t{i}": change(i, f"{i} + 0") for i in range(5)}
     branches["t2"] = {"data.txt": "changed"}
-    branches["t4"] = check("t4", "import os; assert not os.path.exists('data.txt')")
-    _, _, status = land(tmp_path, branches)
+    branches["t4"] = check("t4", "import os; assert not os.path.exists('data' + '.txt')")
+    _, report, status = land(tmp_path, branches)
     assert {k for k, o in status.items() if o.status == "held"} == {"t4"}
     assert status["t4"].conflicts[0].partner == "task/t2"
+    # Everything after the task that broke the batch still lands.
+    assert len(report.merged) == 4
 
 
 def test_task_waiting_for_a_partner_that_fails_gets_its_turn(tmp_path: Path) -> None:
