@@ -1,0 +1,16 @@
+{
+  "base": "main",
+  "test_command": "python -m pytest -q",
+  "integration_branch": "integration",
+  "tasks": [
+    {
+      "id": "discount-range",
+      "description": "Make apply_discount in calc.py reject percentages above 100",
+      "files": ["calc.py"]
+    },
+    {
+      "id": "report-total",
+      "description": "Make describe in report.py include the cart total, with a test"
+    }
+  ]
+}

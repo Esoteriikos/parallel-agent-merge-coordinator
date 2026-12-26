@@ -2,9 +2,19 @@
 
 From the roadmap in `Github_Updates/github-roadmap.md`. Standards in `Github_Updates/projects/STANDARDS.md`.
 
-### `parallel-agent-merge-coordinator` (backlog)
-
 **Key features:** Task splitting, conflict detection before merge, test-gated merging
+
+## Status
+
+Level 2 numbers are recorded; one level 1 item is open. Updated 2026-12-26.
+
+- Level 1: built and tested. The model agent is exercised against a local HTTP
+  endpoint in the tests. Open: one run against a live model.
+- Level 2: `results/detection.json` compares git merge, git merge plus tests,
+  and this project on 17 labelled pairs. Open: the same comparison on changes
+  taken from real repositories, since these pairs were written for the test.
+- Next, level 3: choose tests by changed symbol, and follow callers of a
+  changed function, which targets the conflicts every method now misses.
 
 ## The question
 
@@ -79,7 +89,7 @@ one fails, names the pair of tasks that cannot coexist and why.
   `commit-tree` without touching the working copy, checked out into one
   integration worktree, and tested. Pass: the integration branch moves.
   Fail: the task is held, and the queue finds the partner by testing the
-  task alone on the base and then with each already-merged task.
+  task alone and then with each already-merged task.
 
 ## Decisions
 
@@ -89,6 +99,18 @@ one fails, names the pair of tasks that cannot coexist and why.
 - 2026-12-26: the only agent in the package is the OpenAI-compatible one. The
   agent that writes edits prepared in advance is test data and lives in
   `tests/prepared.py`.
+- 2026-12-26: a task that changed the same function as a merged task is held
+  even when the tests pass. The measurement supports this: all three such
+  conflicts passed the tests. The cost is two harmless pairs held out of five.
+- 2026-12-26: a pair that conflicts textually is not also reported as
+  structural. The second line would tell the reader nothing new.
+- 2026-12-26: existing task and integration branches stop the run unless
+  `--reset` is given. They may hold work that exists nowhere else.
+- 2026-12-26: the tests must pass on the base before any agent runs. A red
+  suite cannot gate a merge, and agent calls cost money.
+- 2026-12-26: published timings come from the CI runner, not the shared
+  development machine. Under load there, the same `git worktree add` took
+  between 5 and 17 seconds.
 - 2026-12-26: a reply with no edits is an error, not an empty merge.
 - 2026-12-25: behavioural check runs the whole test suite per candidate.
   Simple and correct; selecting tests by changed symbol is level 3 work.
